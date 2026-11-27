@@ -372,6 +372,9 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
 .result-group .rgg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-group .rgg-count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .result-group-body { padding: 2px 0 6px; }
+/* 子项相对大类缩进，并用竖向导引线表达从属关系 */
+.result-group > .result-group-body { margin-left: 15px; padding-left: 6px; border-left: 1px solid var(--border); }
+.result-group-body .result-cap .tab { padding-left: 14px; }
 .result-group-body .tab { padding-left: 14px; }
 .result-cap {
   display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 6px;
@@ -543,8 +546,14 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   flex: 1; min-height: 0;
   display: flex; flex-direction: column; gap: 2px;
   overflow-y: auto; overflow-x: hidden; padding: 6px;
-  scrollbar-width: thin;
+  /* 侧栏靠内部滚动，但滚动条视觉上不占位：滚轮 / 触摸板 / 方向键仍可滚动 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+/* Chrome / Edge：配合 scrollbar-width: none 一并隐藏 */
+.tabs::-webkit-scrollbar { width: 0; height: 0; }
+.tabs::-webkit-scrollbar-track { background: transparent; }
+.tabs::-webkit-scrollbar-thumb { background: transparent; }
 .tab {
   border: none !important; background: transparent; color: var(--muted);
   font-size: 13px; padding: 9px 11px; border-radius: 8px;
@@ -593,7 +602,10 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   .tabs {
     flex-direction: row; overflow-x: auto; overflow-y: hidden;
     border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
+  .tabs::-webkit-scrollbar { width: 0; height: 0; }
   .tab {
     flex: none; width: auto; border-radius: 8px 8px 0 0; text-align: center;
     border-left: none !important; border-bottom: 2px solid transparent !important;
@@ -645,6 +657,8 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   font-family: var(--mono); font-size: 12px; color: var(--text);
   word-break: break-all; flex: 1 1 320px; min-width: 0;
 }
+/* 运行信息移入「概览」面板后与面板边框合并，避免卡片套卡片 */
+#panel-summary .result-meta { margin-bottom: 16px; box-shadow: none; }
 .chip {
   display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600;
   padding: 2px 9px; border-radius: 999px; border: 1px solid; white-space: nowrap;
@@ -1046,29 +1060,56 @@ table.data td.wrap { word-break: break-all; }
   .stats-row { grid-template-columns: 1fr; }
 }
 
-.finding {
-  border: 1px solid var(--border); border-left-width: 4px; border-radius: 9px;
-  padding: 11px 14px; margin-bottom: 10px; background: var(--surface);
+/* 发现项：一行一条的列表 + 分页；默认只显示一行摘要，点开看说明 / 证据 / 修复建议 */
+.findings-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 10px; }
+.findings-head .n { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 500; }
+.findings-head .section-title { font-size: 13.5px; font-weight: 650; }
+.findings-head .small { margin-left: auto; }
+.finding-list {
+  border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface);
 }
-.finding.sev-critical { border-left-color: var(--sev-critical); }
-.finding.sev-high { border-left-color: var(--sev-high); }
-.finding.sev-medium { border-left-color: var(--sev-medium); }
-.finding.sev-low { border-left-color: var(--sev-low); }
-.finding.sev-info { border-left-color: var(--sev-info); }
-.finding .head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 5px; }
-.finding .title { font-weight: 650; font-size: 13.8px; }
-.finding .rule { font-family: var(--mono); font-size: 11px; color: var(--muted); }
-.finding .msg { font-size: 13px; color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
-.finding .evidence { margin-top: 8px; font-size: 12.3px; }
-.finding .evidence table { border-collapse: collapse; }
-.finding .evidence td { padding: 2px 12px 2px 0; vertical-align: top; }
-.finding .evidence td:first-child { color: var(--muted); white-space: nowrap; }
-.finding .evidence td.mono { font-family: var(--mono); font-size: 12px; }
-.finding .fix {
+.finding-item { border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.finding-item:last-child { border-bottom: none; }
+.finding-item.sev-critical { border-left-color: var(--sev-critical); }
+.finding-item.sev-high { border-left-color: var(--sev-high); }
+.finding-item.sev-medium { border-left-color: var(--sev-medium); }
+.finding-item.sev-low { border-left-color: var(--sev-low); }
+.finding-item.sev-info { border-left-color: var(--sev-info); }
+.finding-item > summary {
+  display: flex; align-items: center; gap: 9px; padding: 9px 12px;
+  cursor: pointer; list-style: none; font-size: 13px; min-width: 0;
+}
+.finding-item > summary::-webkit-details-marker { display: none; }
+.finding-item > summary::before {
+  content: "\25B8"; color: var(--muted); font-size: 10px; flex: none; transition: transform .15s;
+}
+.finding-item[open] > summary::before { transform: rotate(90deg); }
+.finding-item > summary:hover { background: var(--surface-2); }
+.finding-item[open] > summary { background: var(--surface-2); }
+.finding-item .f-title {
+  font-weight: 650; flex: 1 1 260px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.finding-item .f-rule {
+  flex: none; font-family: var(--mono); font-size: 11px; color: var(--muted);
+}
+.finding-item .f-body { padding: 2px 14px 12px 34px; }
+.finding-item .f-msg { font-size: 12.9px; color: color-mix(in srgb, var(--text) 80%, var(--muted)); }
+.finding-item .f-evidence { margin-top: 8px; font-size: 12.3px; }
+.finding-item .f-evidence table { border-collapse: collapse; }
+.finding-item .f-evidence td { padding: 2px 12px 2px 0; vertical-align: top; }
+.finding-item .f-evidence td:first-child { color: var(--muted); white-space: nowrap; }
+.finding-item .f-evidence td.mono { font-family: var(--mono); font-size: 12px; }
+.finding-item .f-fix {
   margin-top: 8px; font-size: 12.8px; padding: 7px 11px; border-radius: 7px;
   background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok);
 }
-.finding .fix b { font-weight: 700; }
+.finding-item .f-fix b { font-weight: 700; }
+@media (max-width: 620px) {
+  /* 窄屏：规则信息折到第二行，标题不被挤成几个字 */
+  .finding-item > summary { flex-wrap: wrap; }
+  .finding-item .f-rule { flex: 1 1 100%; padding-left: 19px; }
+}
 .sev-badge {
   display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px;
   border-radius: 999px; border: 1px solid; text-transform: uppercase; letter-spacing: .04em;
@@ -1522,4 +1563,37 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: #2ea043; 
   .view:not(.active) { display: none !important; }
   #result-body, .result-layout, .tab-panel.active { display: block !important; }
   .card { border-color: #bbb; box-shadow: none; break-inside: avoid; }
+}
+
+/* ---------- 结果概览：任务概览 / 发现项 / 诊断信息 ---------- */
+.sum-section { margin-bottom: 18px; }
+.sum-section:last-child { margin-bottom: 0; }
+.ss-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ss-head h2 { margin: 0; font-size: 14.5px; font-weight: 650; }
+.ss-head .ss-sub { font-size: 12.5px; color: var(--muted); }
+.ss-head .ss-actions { margin-left: auto; }
+
+/* 数据表（发现项 / 诊断信息） */
+.tbl-wrap { border-radius: 10px; overflow-x: auto; border: 1px solid var(--border); }
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
+.tbl th, .tbl td { padding: 10px 14px; text-align: left; vertical-align: top; }
+.tbl thead th {
+  font-weight: 650; color: var(--muted); background: var(--surface-2);
+  border-bottom: 1px solid var(--border); white-space: nowrap; font-size: 12.5px;
+}
+.tbl tbody tr + tr td { border-top: 1px solid var(--border); }
+.tbl tbody tr:hover td { background: var(--surface-2); }
+.tbl td.id { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.tbl td.desc { min-width: 320px; color: color-mix(in srgb, var(--text) 88%, var(--muted)); }
+.tbl td.mono { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.tbl td.sum-empty { color: var(--muted); padding: 14px; }
+
+/* 等价命令这类长值：等宽 + 可换行，避免撑破 kv 网格 */
+.kv .v.cmd {
+  font-family: var(--mono); font-weight: 500; font-size: 12.4px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all;
 }

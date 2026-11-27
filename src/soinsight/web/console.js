@@ -3,6 +3,7 @@
 /* ================= 工具 ================= */
 
 var SEV_LABEL = { critical: "严重", high: "高", medium: "中", low: "低", info: "提示" };
+var CONF_LABEL = { high: "高", medium: "中", low: "低" };
 var STATUS_LABEL = {
   success: ["成功", "ok"], partial: ["部分完成", "warn"], failed: ["失败", "fail"],
   skipped: ["跳过", "info"], cancelled: ["已取消", "warn"], timeout: ["超时", "fail"],
@@ -237,7 +238,9 @@ var state = {
   abort: null,            // 正在运行的 /api/analyze 对应的 AbortController
   healthTimer: null,      // 健康检查轮询句柄
   view: "overview",       // 当前所在视图：overview / config / project / results / history / settings
-  sym: { q: "", lang: "all", shown: 200 }
+  sym: { q: "", lang: "all", shown: 200 },
+  summaryProjectName: "",   // 结果概览：所属项目
+  summaryTaskName: ""       // 结果概览：所属任务
 };
 
 /* 静态展示元数据：服务端只提供 analyzer id，中文名与说明必须由页面维护。
@@ -373,15 +376,17 @@ var cancelBtn = $("cancel-btn");
 var elapsedEl = $("elapsed");
 var emptyState = $("empty-state");
 var resultBody = $("result-body");
-var resultMeta = $("result-meta");
 var resultTabs = $("result-tabs");
 var resultPanels = $("result-panels");
 var resultLayout = document.querySelector(".result-layout");
 var batchBody = $("batch-body");
 var rawPanel = $("panel-raw");
-var summaryStatus = $("summary-status");
-var findingsSection = $("findings-section");
-var diagnosticsSection = $("diagnostics-section");
+var summaryTaskKv = $("summary-task-kv");
+var summaryFindingBody = $("summary-finding-body");
+var summaryFindingPager = $("summary-finding-pager");
+var summaryFindingTotal = $("summary-finding-total");
+var summaryDiagBody = $("summary-diag-body");
+var summaryDiagTotal = $("summary-diag-total");
 var rawInfo = $("raw-info");
 var sidenav = $("sidenav");
 var navResults = $("nav-results");
@@ -471,10 +476,11 @@ function clampPage(page, total) {
 }
 
 /* 页码按钮：页数多时折叠成 1 … 4 5 6 … 20，避免几十个按钮铺满整行 */
-function pageButtonsHtml(page, pages) {
+function pageButtonsHtml(page, pages, attr) {
+  var key = attr || "data-pg";
   var out = [];
   function push(n) {
-    out.push('<button type="button" data-pg="' + n + '"' +
+    out.push('<button type="button" ' + key + '="' + n + '"' +
       (n === page ? ' class="current"' : "") + ">" + n + "</button>");
   }
   if (pages <= 7) {
@@ -1021,6 +1027,7 @@ function openTask(taskId) {
       var task = data && data.task;
       if (!task || !task.result) throw new Error((data && data.error) || "任务结果不存在");
       state.response = task.result;
+      setSummaryIdentity(task.project_name, task.name);
       renderResults(task.result);
       switchView("results");
       refreshNavState();
@@ -1350,6 +1357,8 @@ function bindEvents() {
   });
   $("download-json").addEventListener("click", downloadJson);
   $("download-findings").addEventListener("click", exportFindingsCsv);
+  // 发现项分页：容器上做事件委托，翻页不重新请求
+  if (summaryFindingPager) summaryFindingPager.addEventListener("click", onFindingsClick);
   pathInput.addEventListener("change", savePrefs);
 
   document.addEventListener("input", function (e) {
@@ -1366,6 +1375,7 @@ function bindEvents() {
     if (role === "sym-more") { state.sym.shown += 400; rerenderSymbols(); }
     if (role === "sym-csv") exportSymbolsCsv();
     if (role === "finding-csv") exportFindingsCsv();
+    if (role === "summary-finding-csv") exportFindingsCsv();
     var ovTask = e.target.closest ? e.target.closest("[data-ov-task]") : null;
     if (ovTask) { openTask(Number(ovTask.getAttribute("data-ov-task"))); return; }
     var ovProject = e.target.closest ? e.target.closest("[data-ov-project]") : null;
@@ -2035,6 +2045,11 @@ function runAnalysis() {
           throw new Error(detail.join("\n"));
         }
         state.response = data;
+        setSummaryIdentity(
+          state.currentProject ? state.currentProject.name : "",
+          (taskNameInput && taskNameInput.value.trim()) ||
+            (targetNameInput && targetNameInput.value.trim()) || ""
+        );
         renderResults(data);
         loadProjects();   // 服务端已把任务写入数据库，刷新项目与任务列表
       });
@@ -2447,11 +2462,10 @@ function renderBatchResults(data) {
     '<div class="meta-line">' +
       '<span class="meta-label">等价命令：</span>' +
       '<code class="cmd">' + esc((data.command || []).join(" ")) + "</code>" +
-      '<button class="small" id="copy-cmd">复制命令</button>' +
+      '<button class="small" id="batch-copy-cmd">复制命令</button>' +
     "</div>";
-  resultMeta.innerHTML = html;
-
-  var body = "";
+  // 批量结果没有左侧「概览」面板，运行信息直接放在批量正文顶部
+  var body = '<div class="result-meta">' + html + "</div>";
   if (summary.failed_count) {
     body += '<div class="notice">' +
       "<b>失败的目标：</b><br>" +
@@ -2472,12 +2486,47 @@ function renderBatchResults(data) {
   body += "</div>";
   batchBody.innerHTML = body;
 
-  var cmdBtn = $("copy-cmd");
+  var cmdBtn = $("batch-copy-cmd");
   if (cmdBtn) {
     cmdBtn.addEventListener("click", function (e) {
       copyText((data.command || []).join(" "), e.currentTarget);
     });
   }
+}
+
+/* 结果概览：记录本次任务的项目名与任务名，供「任务概览」展示 */
+function setSummaryIdentity(projectName, taskName) {
+  state.summaryProjectName = projectName || "";
+  state.summaryTaskName = taskName || "";
+}
+
+/* 任务概览：所属项目 / 所属任务 / 被测目标 / 运行时间 / 测试时长 / 等价命令 / SHA-256 */
+function renderSummaryTask() {
+  if (!summaryTaskKv) return;
+  var scan = state.response && state.response.payload && state.response.payload.result;
+  if (!scan) {
+    summaryTaskKv.innerHTML =
+      '<div class="ov-empty">还没有任务结果。进入「项目管理」创建任务并运行分析后，这里会显示任务概览。</div>';
+    return;
+  }
+  var target = scan.target || {};
+  var rows = [
+    ["所属项目", state.summaryProjectName || "—"],
+    ["所属任务", state.summaryTaskName || "—"],
+    ["被测目标", target.path || "—"],
+    ["运行时间", fmtTime(scan.started_at)],
+    ["测试时长", fmtMs(scan.duration_ms)],
+    ["等价命令", (state.response.command || []).join(" ")],
+    ["SHA-256", target.sha256 || "—"]
+  ];
+  // 容器本身已是 .kv，行直接作为其子元素，不再多包一层
+  summaryTaskKv.innerHTML = rows.map(function (r) {
+    var isCmd = r[0] === "等价命令";
+    var isHash = r[0] === "SHA-256";
+    var valCls = isCmd ? "cmd" : (isHash || r[0] === "被测目标" ? "mono" : "");
+    return '<div><span class="k">' + esc(r[0]) + '</span>' +
+      '<span class="v ' + valCls + '">' + esc(r[1]) + '</span></div>';
+  }).join("");
 }
 
 function renderResults(data) {
@@ -2501,40 +2550,8 @@ function renderResults(data) {
   batchBody.innerHTML = "";
   if (resultLayout) resultLayout.hidden = false;
 
-  var exitOk = data.exit_code === 0;
-  var startedAt = scan.started_at;
-  var endedAt = endTimeFrom(startedAt, scan.duration_ms);
-  var html =
-    '<span class="chip ' + (exitOk ? "ok" : "warn") + '">退出码 ' + esc(data.exit_code) + "</span>" +
-    '<span class="chip info">总耗时 ' + esc(fmtMs(scan.duration_ms)) + "</span>" +
-    '<span class="chip mono" title="任务开始时间（服务端 UTC 时间戳，此处按本地时区显示）">开始 ' +
-      esc(fmtTime(startedAt)) + "</span>" +
-    '<span class="chip mono" title="按开始时间 + 总耗时推算">结束 ' + esc(endedAt) + "</span>" +
-    '<div class="meta-line">' +
-      '<span class="meta-label">等价命令：</span>' +
-      '<code class="cmd">' + esc((data.command || []).join(" ")) + "</code>" +
-      '<button class="small" id="copy-cmd">复制命令</button>' +
-    "</div>";
-  if (scan.target) {
-    var t = scan.target;
-    html += '<div class="meta-line">' +
-      '<span class="meta-label">目标：</span>' +
-      '<code class="cmd">' + esc(t.path || t.real_path || "") + "</code>" +
-      "</div>";
-    if (t.sha256) {
-      // SHA-256 完整可读：截断值没法用于比对，这里给全量 + 一键复制
-      html += '<div class="sha-line">' +
-        '<span class="meta-label">SHA-256</span>' +
-        "<code>" + esc(String(t.sha256)) + "</code>" +
-        '<button class="small" id="copy-sha">复制</button>' +
-        "</div>";
-    }
-  }
-  resultMeta.innerHTML = html;
-  var cmdBtn = $("copy-cmd");
-  if (cmdBtn) cmdBtn.addEventListener("click", function (e) { copyText((data.command || []).join(" "), e.currentTarget); });
-  var shaBtn = $("copy-sha");
-  if (shaBtn) shaBtn.addEventListener("click", function () { copyText(scan.target.sha256, shaBtn); });
+  // 概览页顶部改为「任务概览」键值网格（等价命令 / 目标 / SHA-256 都在其中）
+  renderSummaryTask();
 
   var results = scan.results || {};
   var order = (scan.resolved_analyzers && scan.resolved_analyzers.length)
@@ -2543,7 +2560,6 @@ function renderResults(data) {
   var ids = order.filter(function (id) { return results[id]; });
 
   buildResultTabs(ids, results);
-  renderSummaryStatus(ids, results);
   renderFindings(scan.findings || []);
   renderDiagnostics(scan.diagnostics || []);
   setRawJson(JSON.stringify(data, null, 2), data.report);
@@ -2751,19 +2767,6 @@ function stepTab(delta) {
   if (next !== cur) selectTab(order[next]);
 }
 
-function renderSummaryStatus(ids, results) {
-  if (!ids.length) {
-    summaryStatus.innerHTML = '<span class="note" style="margin-top:0">本次运行没有产生分析器结果。</span>';
-    return;
-  }
-  summaryStatus.innerHTML = ids.map(function (id) {
-    var r = results[id] || {};
-    var entry = STATUS_LABEL[r.status] || ["未知", "info"];
-    return '<span class="chip ' + entry[1] + ' mono">' + esc(capabilityName(id)) +
-      " · " + esc(entry[0]) + " · " + esc(fmtMs(r.duration_ms)) + "</span>";
-  }).join("");
-}
-
 /* 清空上一次的结果：Tab、面板、发现项、诊断、原始 JSON 全部复位 */
 function clearResults() {
   state.response = null;
@@ -2771,12 +2774,16 @@ function clearResults() {
   state.resultHiddenGroups = [];
   state.resultHiddenCaps = [];
   state.sym = { q: "", lang: "all", shown: 200 };
-  resultMeta.innerHTML = "";
   resultTabs.innerHTML = "";
   clearAnalyzerPanels();
-  summaryStatus.innerHTML = "";
-  findingsSection.innerHTML = "";
-  diagnosticsSection.innerHTML = "";
+  if (summaryTaskKv) summaryTaskKv.innerHTML = "";
+  if (summaryFindingBody) summaryFindingBody.innerHTML = "";
+  if (summaryFindingPager) summaryFindingPager.innerHTML = "";
+  if (summaryFindingTotal) summaryFindingTotal.textContent = "0";
+  if (summaryDiagBody) summaryDiagBody.innerHTML = "";
+  if (summaryDiagTotal) summaryDiagTotal.textContent = "0";
+  findingState.list = [];
+  findingState.page = 1;
   rawInfo.innerHTML = "";
   batchBody.innerHTML = "";
   batchBody.hidden = true;
@@ -3169,36 +3176,89 @@ function renderGenericData(d) {
   }));
 }
 
-function renderFindings(findings) {
-  if (!findings.length) {
-    findingsSection.innerHTML = '<div class="section-title">发现项 <span class="n">0</span></div>' +
-      '<div class="note">未发现 finding。当前规则覆盖加固基线与危险 API 两类事实。</div>';
-    return;
-  }
-  var sorted = findings.slice().sort(function (a, b) { return sevRank(b.severity) - sevRank(a.severity); });
-  var cards = sorted.map(function (f) {
-    var evidence = (f.evidence || []).map(function (ev) {
-      var rows = Object.keys(ev).map(function (k) {
-        var v = ev[k];
-        return "<tr><td>" + esc(k) + '</td><td class="mono">' +
-          esc(typeof v === "object" ? JSON.stringify(v) : v) + "</td></tr>";
-      }).join("");
-      return '<div class="evidence"><table>' + rows + "</table></div>";
-    }).join("");
-    return '<div class="finding sev-' + esc(f.severity) + '">' +
-      '<div class="head"><span class="sev-badge ' + esc(f.severity) + '">' +
-      esc(SEV_LABEL[f.severity] || f.severity) + "</span>" +
-      '<span class="title">' + esc(f.title) + "</span>" +
-      '<span class="rule">' + esc(f.rule_id) + " · 置信度 " + esc(f.confidence) + "</span></div>" +
-      '<div class="msg">' + esc(f.message) + "</div>" + evidence +
-      (f.remediation ? '<div class="fix"><b>修复建议：</b>' + esc(f.remediation) + "</div>" : "") +
-      "</div>";
-  }).join("");
-  findingsSection.innerHTML = '<div class="section-title">发现项 <span class="n">' + findings.length + "</span>" +
-    '<button class="small" type="button" data-role="finding-csv" style="margin-left:auto">导出 CSV</button>' +
-    "</div>" + cards;
+/* 发现项：一行一条（严重级别 + 标题 + 规则），点开才展开说明、证据与修复建议；
+   条数多时用分页组件翻页，避免一屏铺满几十张卡片。 */
+var FINDINGS_PAGE_SIZE = 8;
+var findingState = { list: [], page: 1 };
+
+function findingsPages(total) {
+  return Math.max(1, Math.ceil(total / FINDINGS_PAGE_SIZE));
 }
 
+function findingsPagerHtml(page) {
+  var total = findingState.list.length;
+  var pages = findingsPages(total);
+  return '<div class="pager"><span class="pg-info">共 ' + esc(total) +
+    " 条发现项 · 第 " + page + " / " + pages + " 页</span><span class=\"pg-pages\">" +
+    '<button type="button" data-fpg="prev"' + (page <= 1 ? " disabled" : "") + ">‹ 上一页</button>" +
+    pageButtonsHtml(page, pages, "data-fpg") +
+    '<button type="button" data-fpg="next"' + (page >= pages ? " disabled" : "") + ">下一页 ›</button>" +
+    "</span></div>";
+}
+
+function summaryFindingRowHtml(f) {
+  var sev = f.severity || "info";
+  var conf = f.confidence || "low";
+  return "<tr>" +
+    '<td class="id">' + esc(f.rule_id || "—") + "</td>" +
+    '<td class="desc">' + esc(f.message || "") + "</td>" +
+    '<td><span class="chip ' + esc(conf) + '">' + esc(CONF_LABEL[conf] || conf) + "</span></td>" +
+    '<td><span class="chip ' + esc(sev) + '">' + esc(SEV_LABEL[sev] || sev) + "</span></td>" +
+    '<td class="desc">' + (f.remediation && f.remediation !== "None"
+      ? esc(f.remediation) : '<span style="color:var(--muted)">—</span>') + "</td>" +
+  "</tr>";
+}
+
+/* 只重绘表格与分页条 */
+function renderFindingsPage() {
+  var all = findingState.list;
+  var pages = findingsPages(all.length);
+  var page = Math.min(Math.max(1, findingState.page), pages);
+  findingState.page = page;
+  var start = (page - 1) * FINDINGS_PAGE_SIZE;
+  var rows = all.slice(start, start + FINDINGS_PAGE_SIZE);
+  if (summaryFindingTotal) summaryFindingTotal.textContent = all.length;
+  if (summaryFindingBody) {
+    summaryFindingBody.innerHTML = rows.length
+      ? rows.map(summaryFindingRowHtml).join("")
+      : '<tr><td colspan="5" class="sum-empty">本次任务没有发现项。</td></tr>';
+  }
+  if (summaryFindingPager) summaryFindingPager.innerHTML = findingsPagerHtml(page);
+}
+
+function renderFindings(findings) {
+  findingState.list = (findings || []).slice().sort(function (a, b) {
+    return sevRank(b.severity) - sevRank(a.severity);
+  });
+  findingState.page = 1;
+  if (!findingState.list.length) {
+    if (summaryFindingTotal) summaryFindingTotal.textContent = "0";
+    if (summaryFindingBody) summaryFindingBody.innerHTML =
+      '<tr><td colspan="5" class="sum-empty">本次任务没有发现项。</td></tr>';
+    if (summaryFindingPager) summaryFindingPager.innerHTML = "";
+    return;
+  }
+  renderFindingsPage();
+}
+
+/* 发现项分页点击（事件委托到容器上，翻页只换列表内容） */
+function onFindingsClick(e) {
+  var btn = e.target.closest ? e.target.closest("[data-fpg]") : null;
+  if (!btn || btn.disabled) return;
+  var v = btn.getAttribute("data-fpg");
+  var pages = findingsPages(findingState.list.length);
+  var page = findingState.page;
+  if (v === "prev") page -= 1;
+  else if (v === "next") page += 1;
+  else page = Number(v) || page;
+  page = Math.min(Math.max(1, page), pages);
+  if (page !== findingState.page) {
+    findingState.page = page;
+    renderFindingsPage();
+  }
+}
+
+/* 单个分析器面板内的诊断条目（概览页的诊断另用表格呈现） */
 function renderDiagnostic(d) {
   return '<div class="diag ' + esc(d.level) + '"><span class="code">' + esc(d.code) + "</span>" +
     "<span>" + esc(d.message) + "</span>" +
@@ -3208,13 +3268,25 @@ function renderDiagnostic(d) {
     "</div>";
 }
 
+/* 诊断信息：概览页用表格呈现 */
 function renderDiagnostics(diags) {
+  if (summaryDiagTotal) summaryDiagTotal.textContent = diags.length;
   if (!diags.length) {
-    diagnosticsSection.innerHTML = "";
+    if (summaryDiagBody) summaryDiagBody.innerHTML =
+      '<tr><td colspan="4" class="sum-empty">本次任务没有诊断信息。</td></tr>';
     return;
   }
-  diagnosticsSection.innerHTML = '<div class="section-title">诊断信息 <span class="n">' + diags.length + "</span></div>" +
-    diags.map(renderDiagnostic).join("");
+  var lvlMap = { error: "fail", warning: "warn", info: "info" };
+  var lvlText = { error: "错误", warning: "警告", info: "提示" };
+  if (summaryDiagBody) summaryDiagBody.innerHTML = diags.map(function (d) {
+    var cls = lvlMap[d.level] || "info";
+    return "<tr>" +
+      '<td><span class="chip ' + cls + '">' + esc(lvlText[d.level] || d.level || "提示") + "</span></td>" +
+      '<td class="id">' + esc(d.code || "—") + "</td>" +
+      '<td class="mono">' + esc(d.analyzer_id || "—") + "</td>" +
+      '<td class="desc">' + esc(d.message || "") + "</td>" +
+    "</tr>";
+  }).join("");
 }
 
 /* ---- 符号表交互 ---- */

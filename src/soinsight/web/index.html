@@ -393,17 +393,67 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
           <div class="es-back"><button class="small" type="button" data-back-config>返回项目管理</button></div>
         </div>
         <div id="result-body" hidden>
-          <div class="result-meta" id="result-meta"></div>
           <div class="result-layout">
             <div class="tabs-wrap">
               <div class="tabs" id="result-tabs" role="tablist"></div>
             </div>
             <div class="tab-panels" id="result-panels">
               <div class="tab-panel" id="panel-summary" data-tab="summary">
-                <div class="section-title" style="margin-top:0">本次运行</div>
-                <div class="fact-row" id="summary-status" style="margin-top:0"></div>
-                <div id="findings-section"></div>
-                <div id="diagnostics-section"></div>
+                <!-- 任务概览 -->
+                <div class="sum-section">
+                  <div class="ss-head">
+                    <h2>任务概览</h2>
+                    <span class="ss-sub">本次任务的基本信息与被测目标。</span>
+                  </div>
+                  <div class="kv" id="summary-task-kv"></div>
+                </div>
+
+                <!-- 发现项 -->
+                <div class="sum-section">
+                  <div class="ss-head">
+                    <h2>发现项</h2>
+                    <span class="ss-sub">按危险等级由高到低排列，共 <span id="summary-finding-total">0</span> 条。</span>
+                    <span class="ss-actions">
+                      <button class="small" type="button" data-role="summary-finding-csv">导出 CSV</button>
+                    </span>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="tbl">
+                      <thead>
+                        <tr>
+                          <th>发现 ID</th>
+                          <th>发现描述</th>
+                          <th>置信度</th>
+                          <th>危险等级</th>
+                          <th>修复建议</th>
+                        </tr>
+                      </thead>
+                      <tbody id="summary-finding-body"></tbody>
+                    </table>
+                  </div>
+                  <div class="pager" id="summary-finding-pager"></div>
+                </div>
+
+                <!-- 诊断信息 -->
+                <div class="sum-section">
+                  <div class="ss-head">
+                    <h2>诊断信息</h2>
+                    <span class="ss-sub">分析过程中产生的提示与告警，共 <span id="summary-diag-total">0</span> 条。</span>
+                  </div>
+                  <div class="tbl-wrap">
+                    <table class="tbl">
+                      <thead>
+                        <tr>
+                          <th>级别</th>
+                          <th>诊断代码</th>
+                          <th>所属分析器</th>
+                          <th>诊断说明</th>
+                        </tr>
+                      </thead>
+                      <tbody id="summary-diag-body"></tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
               <div class="tab-panel" id="panel-raw" data-tab="raw">
                 <div class="raw-actions">
