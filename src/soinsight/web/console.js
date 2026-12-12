@@ -2215,9 +2215,11 @@ function renderPresetModalCaps(selected) {
       '<div class="children preset-caps-grid">' + items.map(function (cap) {
         var meta = CATALOG_META[cap.id] || {};
         var on = chosen.indexOf(cap.id) >= 0;
+        var brief = cap.brief || meta.brief || "";
         return '<label title="' + esc(cap.desc || "") + '">' +
           '<input type="checkbox" value="' + esc(cap.id) + '"' + (on ? " checked" : "") + ">" +
-          "<span>" + esc(meta.name || cap.name || cap.id) + "</span>" +
+          '<span class="pm-name">' + esc(meta.name || cap.name || cap.id) + "</span>" +
+          '<span class="pm-brief">' + esc(brief) + "</span>" +
           '<span class="pm-id">' + esc(cap.id) + "</span></label>";
       }).join("") + "</div>" +
       "</section>";

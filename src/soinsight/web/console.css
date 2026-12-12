@@ -1622,15 +1622,21 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--acc
 #preset-modal-caps .preset-caps-grid { max-height: none; grid-template-columns: 1fr; }
 #preset-modal-caps .preset-caps-grid.open { max-height: none; }
 #preset-modal-caps label { justify-content: flex-start; gap: 8px; }
-#preset-modal-caps label > span:first-of-type {
+#preset-modal-caps label > .pm-name {
   /* 名称紧随复选框左对齐；中英文混排时不换行，过长省略 */
-  flex: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  text-align: left;
+  flex: none; max-width: 40%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: left; font-weight: 600;
 }
-#preset-modal-caps label .pm-id {
+#preset-modal-caps label > .pm-brief {
+  /* 简短说明：淡色小字，占满名称与 id 之间的空间 */
+  flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#preset-modal-caps label > .pm-id {
   margin-left: auto; font-family: var(--mono); font-size: 10.5px;
   color: var(--muted); white-space: nowrap;
 }
+#preset-modal-caps label > .pm-brief:empty { display: none; }
 #preset-modal-caps .domain-head { padding: 7px 9px; }
 /* 组级全选 / 折叠按钮在 label 网格之上：保证按钮浮在可点击层 */
 #preset-modal-caps .g-all { pointer-events: auto; }
