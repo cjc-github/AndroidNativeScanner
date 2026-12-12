@@ -468,24 +468,26 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- toast（全局轻提示） ---------- */
-/* 错误与成功提示统一走右下角 toast：原先写在项目管理面板里的 error-box
-   在其他视图（详情 / 历史 / 结果）里根本看不见。 */
+/* 错误与成功提示统一走屏幕顶部居中的 toast：原先写在项目管理面板里的 error-box
+   在其他视图（详情 / 历史 / 结果）里根本看不见；放右下角时离弹窗又太远，
+   表单校验的报错容易被忽略。放顶部而不是正中央，是为了不挡住弹窗里的表单。 */
 #toast-box {
-  position: fixed; right: 18px; bottom: 18px; z-index: 1200;
-  display: flex; flex-direction: column; gap: 8px; max-width: min(420px, 86vw);
+  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 1200;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: min(520px, 86vw);
   pointer-events: none;
 }
 .toast {
   pointer-events: auto; padding: 10px 14px; border-radius: 9px; font-size: 13px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
   box-shadow: 0 8px 26px rgba(22, 35, 43, .16); word-break: break-all; white-space: pre-wrap;
+  text-align: center;
   animation: toast-in .18s ease-out;
 }
 .toast.error { border-color: var(--fail-border); background: var(--fail-bg); color: var(--fail); }
 .toast.success { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok); }
 .toast.notice { border-color: var(--info-border); background: var(--info-bg); color: var(--info); }
 .toast.out { opacity: 0; transition: opacity .25s; }
-@keyframes toast-in { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes toast-in { from { transform: translateY(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- 空态引导块 ---------- */
 .empty-block {
@@ -886,7 +888,11 @@ table.data td.wrap { word-break: break-all; }
 .cell-desc { max-width: 360px; word-break: break-all; font-size: 12.8px; color: var(--text); }
 /* 列表内的删除按钮：红色提示危险操作 */
 .danger-btn { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); }
-.danger-btn:hover { background: color-mix(in srgb, var(--fail) 12%, transparent); border-color: var(--fail); }
+/* 权重要压过全局 button:hover，否则悬停时红字会被染成强调色 */
+.danger-btn:hover:not(:disabled) {
+  color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 12%, transparent); border-color: var(--fail);
+}
 
 /* 项目详情头 */
 .proj-head {
@@ -971,7 +977,8 @@ table.data td.wrap { word-break: break-all; }
 .proj-banner .pb-actions .ghost {
   background: rgba(255, 255, 255, .15); color: inherit; border: 1px solid rgba(255, 255, 255, .3);
 }
-.proj-banner .pb-actions .ghost:hover { background: rgba(255, 255, 255, .25); }
+/* 悬停要和常态（.15）拉开明显差距，否则看起来像没有反应 */
+.proj-banner .pb-actions .ghost:hover { background: rgba(255, 255, 255, .34); border-color: rgba(255, 255, 255, .65); }
 
 /* 概览统计 4 卡片 */
 .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
@@ -1391,6 +1398,20 @@ footer {
   footer { margin-left: 0; }
 }
 
+/* ---------- 实心 accent 按钮：hover 时文字必须保持 on-accent ----------
+   全局规则 button:hover / .pager button:hover 会把文字染成 --accent-strong，
+   而实心按钮的 hover 底色恰好也是 --accent-strong，于是文字与底色同色，
+   整颗按钮在鼠标移上去时「变成一块纯色」、字样消失。
+   这里用足够高的选择器权重把实心按钮的 hover 文字钉回 --on-accent，
+   注意必须放在后面：与 button:hover 权重相同时靠源序取胜。 */
+button.primary:hover:not(:disabled),
+.pager button.current:hover:not(:disabled),
+.style-switch button.active:hover,
+.task-empty .te-cta:hover,
+.proj-side .ps-cta:hover {
+  color: var(--on-accent, #fff);
+}
+
 /* ==================================================================
    界面风格 B / C / D：只覆盖基础色板（派生 -bg / -border 色自动跟随），
    布局差异（B 顶栏、C 图标窄栏 + 高密度）单独写在色板块后面。
@@ -1436,7 +1457,8 @@ html[data-style="c"] {
   --muted: #8b949e;
   --accent: #3fb950;
   --accent-strong: #56d364;
-  --on-accent: #ffffff;
+  /* 绿色实心按钮上的文字用深色：白字压 #3fb950 对比度只有 2.5，深色字约 7 */
+  --on-accent: #0d1117;
   --ok: #3fb950;
   --warn: #d29922;
   --fail: #f85149;
@@ -1533,8 +1555,9 @@ html[data-style="c"] .metric .n { font-size: 17px; }
 html[data-style="c"] .proj-banner { padding: 16px 20px; margin-bottom: 16px; }
 html[data-style="c"] .stats-row { gap: 10px; margin-bottom: 16px; }
 html[data-style="c"] .ov-hero { padding: 14px 16px; }
-html[data-style="c"] button.primary { padding: 7px 18px; font-size: 13.5px; background: #238636; border-color: #238636; }
-html[data-style="c"] button.primary:hover:not(:disabled) { background: #2ea043; }
+/* C 风格主按钮不再用写死的深绿：--on-accent 已改成深色字，深字要配亮绿底才清楚 */
+html[data-style="c"] button.primary { padding: 7px 18px; font-size: 13.5px; background: var(--accent); border-color: var(--accent); }
+html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--accent-strong); }
 
 /* ---- 窄屏：B 顶栏继续吸顶，C 侧栏退回顶部横条 ---- */
 @media (max-width: 860px) {
