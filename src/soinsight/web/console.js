@@ -1445,6 +1445,9 @@ function bindEvents() {
     });
   }
   // 分析脚本管理页（CRUD）与其弹窗
+  // 「新建脚本」按钮在 list-head 里、不在列表容器内，必须单独绑定
+  var presetNewBtn = $("preset-new");
+  if (presetNewBtn) presetNewBtn.addEventListener("click", function () { openPresetModal(null); });
   if (presetAdminList) presetAdminList.addEventListener("click", onPresetAdminClick);
   if (taskDetailModal) {
     taskDetailBody.addEventListener("click", function (e) {
@@ -2264,7 +2267,6 @@ function renderPresetAdmin() {
 }
 
 function onPresetAdminClick(e) {
-  if (e.target.closest && e.target.closest("#preset-new")) { openPresetModal(null); return; }
   var editBtn = e.target.closest ? e.target.closest("[data-preset-edit]") : null;
   if (editBtn) {
     var id = editBtn.getAttribute("data-preset-edit");
