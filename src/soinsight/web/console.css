@@ -1613,6 +1613,19 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--acc
 }
 .preset-caps-grid label:hover { background: var(--surface-2); }
 .preset-caps-grid input { margin: 0; accent-color: var(--accent); }
+/* 脚本弹窗里的分析项树：children 自带折叠高度控制，网格不再自设 max-height；
+   能力 id 用等宽小字放右侧，方便与 CLI 对照 */
+#preset-modal-caps { display: grid; grid-template-columns: 1fr; gap: 10px; max-height: none; }
+#preset-modal-caps .preset-caps-grid { max-height: none; }
+#preset-modal-caps .preset-caps-grid.open { max-height: none; }
+#preset-modal-caps label { justify-content: flex-start; gap: 8px; }
+#preset-modal-caps label .pm-id {
+  margin-left: auto; font-family: var(--mono); font-size: 10.5px;
+  color: var(--muted); white-space: nowrap;
+}
+#preset-modal-caps .domain-head { padding: 7px 9px; }
+/* 组级全选 / 折叠按钮在 label 网格之上：保证按钮浮在可点击层 */
+#preset-modal-caps .g-all { pointer-events: auto; }
 .preset-admin-row {
   display: flex; align-items: center; gap: 12px; padding: 10px 4px;
   border-bottom: 1px solid var(--border);

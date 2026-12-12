@@ -2193,12 +2193,87 @@ function closePresetModal() {
 function renderPresetModalCaps(selected) {
   if (!presetModalCaps) return;
   var chosen = selected || [];
-  presetModalCaps.innerHTML = PRESETS.map(function (cap) {
-    var meta = CATALOG_META[cap.id] || {};
-    var on = chosen.indexOf(cap.id) >= 0;
-    return '<label><input type="checkbox" value="' + esc(cap.id) + '"' + (on ? " checked" : "") + ">" +
-      "<span>" + esc(meta.name || cap.name || cap.id) + "</span></label>";
-  }).join("");
+  // 与创建任务向导同一套分组折叠树：大类（CAP_GROUPS）可展开/折叠，
+  // 展开后勾选里面的小分析项；组头带已选计数与全选按钮。
+  var buckets = {};
+  PRESETS.forEach(function (cap) {
+    var key = groupOf(cap.id);
+    (buckets[key] = buckets[key] || []).push(cap);
+  });
+  var html = "";
+  CAP_GROUPS.forEach(function (group) {
+    var items = buckets[group.key] || [];
+    if (!items.length) return;
+    var selectedCount = items.filter(function (p) { return chosen.indexOf(p.id) >= 0; }).length;
+    html += '<section class="cap-group' + (selectedCount ? " open" : "") + '" data-pm-group="' + esc(group.key) + '">' +
+      '<div class="domain-head">' +
+        '<button type="button" class="tw" aria-label="展开或收起 ' + esc(group.name) + '">' + CAP_CHEV + "</button>" +
+        '<span class="g-name">' + esc(group.name) + "</span>" +
+        '<span class="g-count">' + selectedCount + "/" + items.length + "</span>" +
+        '<button type="button" class="g-all" data-pm-all="' + esc(group.key) + '">全选</button>' +
+      "</div>" +
+      '<div class="children preset-caps-grid">' + items.map(function (cap) {
+        var meta = CATALOG_META[cap.id] || {};
+        var on = chosen.indexOf(cap.id) >= 0;
+        return '<label title="' + esc(cap.desc || "") + '">' +
+          '<input type="checkbox" value="' + esc(cap.id) + '"' + (on ? " checked" : "") + ">" +
+          "<span>" + esc(meta.name || cap.name || cap.id) + "</span>" +
+          '<span class="pm-id">' + esc(cap.id) + "</span></label>";
+      }).join("") + "</div>" +
+      "</section>";
+  });
+  // 未归入已知大类的能力（新前缀）兜底展示，避免消失
+  var others = buckets["other"] || [];
+  if (others.length) {
+    html += '<section class="cap-group" data-pm-group="other">' +
+      '<div class="domain-head">' +
+        '<button type="button" class="tw" aria-label="展开或收起其他">' + CAP_CHEV + "</button>" +
+        '<span class="g-name">其他</span>' +
+        '<span class="g-count">' + others.length + "</span>" +
+      "</div>" +
+      '<div class="children preset-caps-grid">' + others.map(function (cap) {
+        return '<label><input type="checkbox" value="' + esc(cap.id) + '">' +
+          "<span>" + esc(cap.name || cap.id) + "</span></label>";
+      }).join("") + "</div></section>";
+  }
+  presetModalCaps.innerHTML = html;
+  // 折叠/展开与组级全选（事件直接绑在本容器，弹窗重建后无需重挂外层监听）
+  presetModalCaps.querySelectorAll(".cap-group .domain-head").forEach(function (head) {
+    head.addEventListener("click", function (e) {
+      if (e.target.closest(".g-all")) return;
+      var group = head.parentElement;
+      var open = group.classList.toggle("open");
+      group.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  });
+  presetModalCaps.querySelectorAll("[data-pm-all]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var key = btn.getAttribute("data-pm-all");
+      var group = presetModalCaps.querySelector('[data-pm-group="' + key + '"]');
+      if (!group) return;
+      var boxes = group.querySelectorAll('input[type="checkbox"]');
+      var allChecked = Array.prototype.every.call(boxes, function (b) { return b.checked; });
+      boxes.forEach(function (b) { b.checked = !allChecked; });
+      updatePmGroupCount(group);
+    });
+  });
+  presetModalCaps.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+    box.addEventListener("change", function () {
+      updatePmGroupCount(box.closest(".cap-group"));
+    });
+  });
+}
+
+/* 组头计数 = 组内勾选数 / 组内总数 */
+function updatePmGroupCount(group) {
+  if (!group) return;
+  var count = group.querySelector(".g-count");
+  var boxes = group.querySelectorAll('input[type="checkbox"]');
+  if (!count || !boxes.length) return;
+  var checked = Array.prototype.filter.call(boxes, function (b) { return b.checked; }).length;
+  count.textContent = checked + "/" + boxes.length;
 }
 
 function savePresetModal() {
