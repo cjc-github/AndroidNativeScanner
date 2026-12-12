@@ -2205,7 +2205,7 @@ function renderPresetModalCaps(selected) {
     var items = buckets[group.key] || [];
     if (!items.length) return;
     var selectedCount = items.filter(function (p) { return chosen.indexOf(p.id) >= 0; }).length;
-    html += '<section class="cap-group' + (selectedCount ? " open" : "") + '" data-pm-group="' + esc(group.key) + '">' +
+    html += '<section class="cap-group" data-pm-group="' + esc(group.key) + '">' +
       '<div class="domain-head">' +
         '<button type="button" class="tw" aria-label="展开或收起 ' + esc(group.name) + '">' + CAP_CHEV + "</button>" +
         '<span class="g-name">' + esc(group.name) + "</span>" +

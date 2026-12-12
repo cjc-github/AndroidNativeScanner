@@ -1619,8 +1619,12 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--acc
 /* 脚本弹窗里的分析项树：children 自带折叠高度控制，网格不再自设 max-height；
    能力 id 用等宽小字放右侧，方便与 CLI 对照 */
 #preset-modal-caps { display: grid; grid-template-columns: 1fr; gap: 10px; max-height: none; }
-#preset-modal-caps .preset-caps-grid { max-height: none; grid-template-columns: 1fr; }
-#preset-modal-caps .preset-caps-grid.open { max-height: none; }
+/* 折叠态必须真的归零：.preset-caps-grid 基础规则(1608 行)的 max-height:300px
+   会以同特异度、更靠后的源码顺序压掉 .children 的 max-height:0，这里拉回来 */
+#preset-modal-caps .children { max-height: 0; overflow: hidden; padding: 0 8px 0 26px; }
+/* 展开态放宽高度上限（单项网格不再自限 340px），左缩进形成层级感 */
+#preset-modal-caps .cap-group.open > .children { max-height: none; padding: 6px 8px 9px 26px; }
+#preset-modal-caps .preset-caps-grid { grid-template-columns: 1fr; }
 #preset-modal-caps label { justify-content: flex-start; gap: 8px; }
 #preset-modal-caps label > .pm-name {
   /* 名称紧随复选框左对齐；中英文混排时不换行，过长省略 */
