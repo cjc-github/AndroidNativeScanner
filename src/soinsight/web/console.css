@@ -939,6 +939,15 @@ table.data td.wrap { word-break: break-all; }
 /* ---------- 方案 A：项目详情（渐变横幅 + 统计卡片 + 空态引导） ---------- */
 /* 顶部返回条 */
 .proj-topbar { display: flex; align-items: center; gap: 12px; padding: 10px 0 20px; }
+.breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; flex-wrap: wrap; }
+.breadcrumb .crumb {
+  border: none; background: none; padding: 2px 4px; font: inherit; font-size: 13px;
+  color: var(--accent-strong); cursor: pointer; border-radius: 6px;
+}
+.breadcrumb .crumb:hover { text-decoration: underline; background: var(--accent-soft); }
+.breadcrumb .crumb-sep { color: var(--muted); flex: none; }
+.breadcrumb .crumb.current { color: var(--text); font-weight: 650; cursor: default; padding: 2px 4px; }
+.breadcrumb .crumb.current:hover { background: none; text-decoration: none; }
 .proj-topbar .back-btn {
   padding: 6px 12px; font-size: 13px; border: 1px solid var(--border);
   background: var(--surface); border-radius: 8px; cursor: pointer; color: var(--text);

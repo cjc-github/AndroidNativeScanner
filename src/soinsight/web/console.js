@@ -677,7 +677,11 @@ function renderProjectDetail() {
 
   var head =
     '<div class="proj-topbar">' +
-      '<button type="button" class="back-btn" data-back-projects>← 返回项目管理</button>' +
+      '<nav class="breadcrumb" aria-label="层级导航">' +
+        '<button type="button" class="crumb" data-back-projects>项目管理</button>' +
+        '<span class="crumb-sep">/</span>' +
+        '<span class="crumb current">' + esc(p.name) + "</span>" +
+      "</nav>" +
     "</div>" +
     '<div class="proj-banner">' +
       '<div class="pb-avatar">' + esc((p.name || "?").trim().charAt(0).toUpperCase() || "?") + "</div>" +
@@ -1080,8 +1084,10 @@ function openTaskDetail(taskId) {
     .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
 }
 
+/* 任务详情弹窗内部导航栈：{ task, runs } → 点实例压入 run 详情 → 返回弹出 */
+var taskDetailNav = null;
+
 function renderTaskDetail(task, runs) {
-  taskDetailTitle();
   var caps = (task.capabilities || []).join(", ");
   var modeLabel = task.mode === "scan" ? "组合扫描（basic + advanced + security）"
     : task.mode === "single" ? "单能力：" + caps
@@ -1101,7 +1107,7 @@ function renderTaskDetail(task, runs) {
       var stamp = fmtTime(new Date(r.created_at * 1000).toISOString());
       var caps2 = r.mode === "scan" ? "组合扫描"
         : (r.capabilities || []).length + " 项";
-      return '<div class="run-item" data-run-id="' + esc(r.id) + '">' +
+      return '<div class="run-item" data-run-open="' + esc(r.id) + '" style="cursor:pointer">' +
         '<span class="ri-seq">实例 ' + esc(r.seq) + "</span>" +
         '<div class="ri-main">' +
           '<div class="ri-meta">' + esc(stamp) + " · " + esc(r.target_name || "—") +
@@ -1119,8 +1125,18 @@ function renderTaskDetail(task, runs) {
       "</div>";
     }).join("") + "</div>";
   }
+  taskDetailNav = { task: task, runs: runs };
+  // 弹窗标题做成面包屑：项目 / 任务 /（实例 N）
+  var titleEl = $("taskdetail-title");
+  if (titleEl) {
+    titleEl.innerHTML =
+      '<nav class="breadcrumb" aria-label="层级导航">' +
+        '<span class="crumb current">' + esc(task.project_name || "项目") + "</span>" +
+        '<span class="crumb-sep">/</span>' +
+        '<span class="crumb current">' + esc(task.name) + "</span>" +
+      "</nav>";
+  }
   taskDetailBody.innerHTML =
-    "<h3 style=\"margin:0 0 10px;font-size:14.5px\">" + esc(task.name) + "</h3>" +
     meta +
     '<div class="ss-head"><h2>运行实例</h2>' +
       '<span class="ss-sub">每次运行产生一个实例，点击可回放当时的结果。</span>' +
@@ -1133,10 +1149,53 @@ function renderTaskDetail(task, runs) {
   if (editBtn) editBtn.addEventListener("click", function () { openTaskCapsEditor(task); });
 }
 
-function taskDetailTitle() {
-  // 标题由 renderTaskDetail 内部逻辑统一设置
-  var el = $("taskdetail-title");
-  if (el) el.textContent = "任务详情";
+/* 实例详情态：面包屑 项目 / 任务 / 实例 N，展示该次运行的全部信息 */
+function renderRunDetail(run) {
+  var titleEl = $("taskdetail-title");
+  if (titleEl) {
+    titleEl.innerHTML =
+      '<nav class="breadcrumb" aria-label="层级导航">' +
+        '<button type="button" class="crumb" id="td-crumb-task">' + esc(run.project_name || "项目") + "</button>" +
+        '<span class="crumb-sep">/</span>' +
+        '<button type="button" class="crumb" id="td-crumb-task2">' + esc(run.task_name || "任务") + "</button>" +
+        '<span class="crumb-sep">/</span>' +
+        '<span class="crumb current">实例 ' + esc(run.seq) + "</span>" +
+      "</nav>";
+  }
+  var caps = (run.capabilities || []).join(", ");
+  var modeLabel = run.mode === "scan" ? "组合扫描（basic + advanced + security）"
+    : run.mode === "single" ? "单能力：" + caps
+    : "自选分析项 " + (run.capabilities || []).length + " 项" + (caps ? "：" + caps : "");
+  var statusChip = '<span class="chip ' + (run.status === "success" ? "ok" : "fail") + '">' +
+    esc(run.status === "success" ? "成功" : "失败") + "</span>";
+  taskDetailBody.innerHTML =
+    "<h3 style=\"margin:0 0 12px;font-size:14.5px\">实例 " + esc(run.seq) + " " + statusChip + "</h3>" +
+    '<div class="kv">' +
+      '<div class="k">所属任务</div><div class="v">' + esc(run.task_name || "—") + "</div>" +
+      '<div class="k">目标</div><div class="v">' + esc(run.target_name || "—") + "</div>" +
+      '<div class="k">分析项</div><div class="v">' + esc(modeLabel) + "</div>" +
+      '<div class="k">运行时间</div><div class="v">' + esc(fmtTime(new Date(run.created_at * 1000).toISOString())) + "</div>" +
+      '<div class="k">耗时</div><div class="v">' + (typeof run.duration_ms === "number" ? esc((run.duration_ms / 1000).toFixed(1)) + " s" : "—") + "</div>" +
+      '<div class="k">分析器</div><div class="v">' + esc(run.analyzer_count) + " 个</div>" +
+      '<div class="k">发现项</div><div class="v">' + esc(run.finding_count) + " 项</div>" +
+      '<div class="k">退出码</div><div class="v">' + esc(typeof run.exit_code === "number" ? run.exit_code : "—") + "</div>" +
+    "</div>" +
+    (run.error_message
+      ? '<div class="es-hint" style="margin-top:10px;color:var(--fail)">失败原因：' + esc(run.error_message) + "</div>"
+      : "") +
+    '<div class="ss-head" style="margin-top:16px"><h2>本次结果</h2>' +
+      '<span class="ss-actions"><button type="button" class="primary small" data-run-view="' + esc(run.id) + '">回放完整结果</button></span>' +
+    "</div>" +
+    '<p class="hint">点击「回放完整结果」切换到分析结果视图，可查看该实例的全部分析器明细。</p>';
+  taskDetailHint.textContent = "";
+  var backTask = document.getElementById("td-crumb-task");
+  if (backTask) backTask.addEventListener("click", function () {
+    if (taskDetailNav) renderTaskDetail(taskDetailNav.task, taskDetailNav.runs);
+  });
+  var backTask2 = document.getElementById("td-crumb-task2");
+  if (backTask2) backTask2.addEventListener("click", function () {
+    if (taskDetailNav) renderTaskDetail(taskDetailNav.task, taskDetailNav.runs);
+  });
 }
 
 /* 打开分析项编辑器：复用脚本管理弹窗的能力勾选网格，但保存目标是任务 */
@@ -1450,8 +1509,20 @@ function bindEvents() {
   if (presetNewBtn) presetNewBtn.addEventListener("click", function () { openPresetModal(null); });
   if (presetAdminList) presetAdminList.addEventListener("click", onPresetAdminClick);
   if (taskDetailModal) {
-    taskDetailBody.addEventListener("click", function (e) {
-      var view = e.target.closest ? e.target.closest("[data-run-view]") : null;
+  taskDetailBody.addEventListener("click", function (e) {
+    var runItem = e.target.closest ? e.target.closest("[data-run-open]") : null;
+    if (runItem) {
+      var runId = Number(runItem.getAttribute("data-run-open"));
+      apiFetch("/api/task-runs/" + runId, { cache: "no-store" })
+        .then(readJson)
+        .then(function (data) {
+          if (!data || !data.run) throw new Error((data && data.error) || "实例不存在");
+          renderRunDetail(data.run);
+        })
+        .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+      return;
+    }
+    var view = e.target.closest ? e.target.closest("[data-run-view]") : null;
       if (view) { viewTaskRun(Number(view.getAttribute("data-run-view"))); return; }
       var del = e.target.closest ? e.target.closest("[data-run-del]") : null;
       if (del) { deleteTaskRun(Number(del.getAttribute("data-run-del"))); return; }
