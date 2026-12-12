@@ -822,19 +822,10 @@ function onProjectDetailClick(e) {
   }
   var runItem = e.target.closest ? e.target.closest("[data-run-open]") : null;
   if (runItem) {
-    // 点实例行 → 实例详情页；行内按钮（查看结果/删除）不触发整行导航
+    // 点实例（名称或整行）→ 直接回放完整结果（结果视图）；行内按钮不触发整行导航
     if (e.target.closest("[data-run-view]") || e.target.closest("[data-run-del]")) return;
     var runId = Number(runItem.getAttribute("data-run-open"));
-    apiFetch("/api/task-runs/" + runId, { cache: "no-store" })
-      .then(readJson)
-      .then(function (data) {
-        if (!data || !data.run) throw new Error((data && data.error) || "实例不存在");
-        if (taskDetailNav) {
-          state.projectSubPage = { taskId: taskDetailNav.task.id, task: taskDetailNav.task, run: data.run };
-          renderProjectDetail();
-        }
-      })
-      .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+    viewTaskRun(runId);
     return;
   }
   var runView = e.target.closest ? e.target.closest("[data-run-view]") : null;
@@ -1406,7 +1397,10 @@ function viewTaskRun(runId) {
     .then(readJson)
     .then(function (data) {
       var run = data && data.run;
-      if (!run || !run.result) throw new Error((data && data.error) || "实例结果不存在");
+      if (!run) throw new Error((data && data.error) || "实例不存在");
+      if (!run.result || run.status === "running") {
+        throw new Error("实例 " + run.seq + " 还在运行中，结束后才能查看结果");
+      }
       state.response = run.result;
       setSummaryIdentity(run.project_name, (run.task_name || "") + " · 实例 " + run.seq);
       // 记录实例上下文并渲染结果视图顶部的面包屑（项目 / 任务 / 实例 N）
