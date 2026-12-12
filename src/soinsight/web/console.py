@@ -1793,6 +1793,7 @@ _PROJECT_TASKS_ROUTE = re.compile(r"/api/projects/(\d+)/tasks")
 _PROJECT_ITEM_ROUTE = re.compile(r"/api/projects/(\d+)")
 _TASK_ROUTE = re.compile(r"/api/tasks/(\d+)")
 _TASK_RUNS_ROUTE = re.compile(r"/api/tasks/(\d+)/runs")
+_TASK_RUN_ACTION_ROUTE = re.compile(r"/api/tasks/(\d+)/run")
 _TASK_RUN_ROUTE = re.compile(r"/api/task-runs/(\d+)")
 _PRESET_ROUTE = re.compile(r"/api/presets/([A-Za-z0-9._-]{1,80})")
 
@@ -2125,6 +2126,63 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             self._send_json({"ok": True, "preset": preset})
+            return
+
+        rerun_match = _TASK_RUN_ACTION_ROUTE.fullmatch(parsed.path)
+        if rerun_match:
+            """按任务已有配置重新运行：产生一个新实例（seq 递增）。"""
+            self._discard_body()
+            task = _get_task(int(rerun_match.group(1)))
+            if task is None:
+                self._send_json(
+                    {"ok": False, "error": "任务不存在"}, HTTPStatus.NOT_FOUND
+                )
+                return
+            target = Path(task["target_path"] or "")
+            if not target.is_absolute() or not target.exists():
+                self._send_json(
+                    {"ok": False, "error": f"目标文件不存在或不可访问: {task['target_path'] or '(空)'}"},
+                    HTTPStatus.CONFLICT,
+                )
+                return
+            mode = task["mode"] if task["mode"] in ("single", "multi", "scan") else "multi"
+            # _get_task 返回的 capabilities 已是 list（_task_dict 解析过），无需再解析
+            capabilities = tuple(task["capabilities"] or [])
+            modules = task["modules"] or "basic,advanced,security"
+            if not _ANALYSIS_LOCK.acquire(timeout=5):
+                self._send_json(
+                    {"ok": False, "error": "已有分析在进行中，请稍候重试"},
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                )
+                return
+            try:
+                result = _run_analysis(
+                    mode,
+                    capabilities[0] if capabilities else "",
+                    modules,
+                    target,
+                    capabilities if mode == "multi" else (),
+                )
+            finally:
+                _ANALYSIS_LOCK.release()
+            new_task = _create_task(
+                task["project_id"],
+                task["name"],
+                result,
+                target_name=task["target_name"] or target.name,
+                target_path=str(target),
+                mode=mode,
+                capabilities=capabilities,
+                modules=modules if mode == "scan" else "",
+                description=task["description"] or "",
+            )
+            if not new_task:
+                self._send_json(
+                    {"ok": False, "error": "任务落库失败（项目可能已被删除）"},
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                )
+                return
+            self._send_json({"ok": True, "task": new_task})
             return
 
         if parsed.path not in ("/api/analyze", "/api/jobs"):

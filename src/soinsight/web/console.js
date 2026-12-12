@@ -238,6 +238,7 @@ var state = {
   abort: null,            // 正在运行的 /api/analyze 对应的 AbortController
   healthTimer: null,      // 健康检查轮询句柄
   view: "overview",       // 当前所在视图：overview / config / project / results / history / settings
+  taskRunPage: 1,          // 任务详情页实例列表当前页
   sym: { q: "", lang: "all", shown: 200 },
   summaryProjectName: "",   // 结果概览：所属项目
   summaryTaskName: ""       // 结果概览：所属任务
@@ -839,6 +840,21 @@ function onProjectDetailClick(e) {
   if (runView) { viewTaskRun(Number(runView.getAttribute("data-run-view"))); return; }
   var runDel = e.target.closest ? e.target.closest("[data-run-del]") : null;
   if (runDel) { deleteTaskRun(Number(runDel.getAttribute("data-run-del"))); return; }
+  var runBtn = e.target.closest ? e.target.closest("#task-run-btn") : null;
+  if (runBtn) {
+    if (taskDetailNav && taskDetailNav.task) runTaskNow(taskDetailNav.task);
+    return;
+  }
+  var editCaps = e.target.closest ? e.target.closest("#taskdetail-edit-caps") : null;
+  if (editCaps) {
+    if (taskDetailNav && taskDetailNav.task) openTaskCapsEditor(taskDetailNav.task);
+    return;
+  }
+  // 实例列表分页（项目详情事件委托统一处理）
+  if (state.projectSubPage && taskDetailNav) {
+    var nextPage = pagerClick(e, state.taskRunPage || 1, taskDetailNav.runs.length);
+    if (nextPage !== null) { state.taskRunPage = nextPage; renderTaskPage(taskDetailNav.task, taskDetailNav.runs); return; }
+  }
   var tasks = state.currentProject ? projectTasks(state.currentProject.id) : [];
   var nextPage = pagerClick(e, state.taskPage, tasks.length);
   if (nextPage !== null) { state.taskPage = nextPage; renderProjectDetail(); }
@@ -1124,6 +1140,11 @@ var taskDetailNav = null;
 
 function renderTaskPage(task, runs) {
   taskDetailNav = { task: task, runs: runs || (taskDetailNav && taskDetailNav.task && taskDetailNav.task.id === task.id ? taskDetailNav.runs : []) };
+  var allRuns = taskDetailNav.runs;
+  state.taskRunPage = clampPage(state.taskRunPage || 1, allRuns.length);
+  var runPage = state.taskRunPage;
+  var runStart = (runPage - 1) * PAGE_SIZE;
+  var runRows = allRuns.slice(runStart, runStart + PAGE_SIZE);
   var crumbs =
     '<div class="proj-topbar">' +
       '<nav class="breadcrumb" aria-label="层级导航">' +
@@ -1138,7 +1159,20 @@ function renderTaskPage(task, runs) {
   var modeLabel = task.mode === "scan" ? "组合扫描（basic + advanced + security）"
     : task.mode === "single" ? "单能力：" + caps
     : "自选分析项 " + (task.capabilities || []).length + " 项" + (caps ? "：" + caps : "");
-  var meta =
+  // 标题区：任务名 + 运行按钮；配置面板：所属项目/目标/分析项/描述
+  var head =
+    '<div class="task-head">' +
+      '<div class="th-main">' +
+        '<h2 class="th-name">' + esc(task.name) + "</h2>" +
+        '<div class="th-meta">' + esc(task.project_name || "—") + " · " + esc(task.target_name || "—") + " · " + esc(modeLabel) + "</div>" +
+        (task.description ? '<div class="th-desc">' + esc(task.description) + "</div>" : "") +
+      "</div>" +
+      '<div class="th-actions">' +
+        '<button type="button" class="primary" id="task-run-btn"><span class="spinner" id="task-run-spinner"></span><span id="task-run-label">▶ 运行</span></button>' +
+        '<button type="button" class="ghost" id="taskdetail-edit-caps">修改分析项</button>' +
+      "</div>" +
+    "</div>";
+  var configPanel =
     '<div class="panel" style="margin-bottom:16px">' +
       '<div class="kv">' +
         '<div class="k">所属项目</div><div class="v">' + esc(task.project_name || "—") + "</div>" +
@@ -1147,14 +1181,72 @@ function renderTaskPage(task, runs) {
         '<div class="k">任务描述</div><div class="v">' + esc(task.description || "—") + "</div>" +
       "</div>" +
     "</div>";
-  projectDetailEl.innerHTML = crumbs + meta +
-    '<div class="panel proj-list-panel">' +
-      '<div class="ss-head"><h2>运行实例</h2>' +
-        '<span class="ss-sub">每次运行产生一个实例，点击进入实例详情。</span>' +
-        '<span class="ss-actions"><button type="button" class="small" id="taskdetail-edit-caps">修改分析项</button></span>' +
-      "</div>" +
-      renderRunList(taskDetailNav.runs) +
-    "</div>";
+  // 实例表格（p-table 风格 + 分页）
+  var runTable;
+  if (!allRuns.length) {
+    runTable =
+      '<div class="task-empty">' +
+        '<div class="te-icon">' + DOC_SVG + "</div>" +
+        '<div class="te-title">还没有运行实例</div>' +
+        '<div class="te-desc">点击右上角「▶ 运行」开始第一次分析，每次运行都会记录为一个实例。</div>' +
+      "</div>";
+  } else {
+    var body = runRows.map(function (r) {
+      var stamp = fmtTime(new Date(r.created_at * 1000).toISOString());
+      var caps2 = r.mode === "scan" ? "组合扫描" : (r.capabilities || []).length + " 项";
+      return "<tr>" +
+        '<td><button type="button" class="name-link" data-run-open="' + esc(r.id) + '">实例 ' + esc(r.seq) + "</button>" +
+          '<div class="cell-sub">' + esc(stamp) + "</div></td>" +
+        '<td class="c-desc"><div class="cell-desc clamp-2">' + esc(r.target_name || "—") + "</div></td>" +
+        '<td>' + esc(caps2) + " · " + esc(r.analyzer_count) + " 个分析器</td>" +
+        '<td>' + esc(r.finding_count) + " 项</td>" +
+        '<td class="c-time">' + (typeof r.duration_ms === "number" ? esc((r.duration_ms / 1000).toFixed(1)) + " s" : "—") + "</td>" +
+        '<td class="c-status">' + '<span class="chip ' + (r.status === "success" ? "ok" : "fail") + '">' + esc(r.status === "success" ? "成功" : "失败") + "</span></td>" +
+        '<td class="c-actions"><div class="row-actions">' +
+          '<button type="button" class="small" data-run-view="' + esc(r.id) + '">查看结果</button>' +
+          '<button type="button" class="small danger-btn" data-run-del="' + esc(r.id) + '">删除</button>' +
+        "</div></td>" +
+      "</tr>";
+    }).join("");
+    runTable =
+      '<div class="panel proj-list-panel">' +
+        '<div class="list-head"><div class="lh-main"><h2>运行实例</h2>' +
+          '<div class="lh-sub">每次运行产生一个实例，点击实例名进入详情。</div></div></div>' +
+        '<div class="p-table-wrap"><table class="p-table"><thead><tr>' +
+          '<th>实例</th><th class="c-desc">目标</th><th>分析内容</th><th>发现项</th><th>耗时</th><th>状态</th><th style="text-align:right">操作</th>' +
+        "</tr></thead><tbody>" + body + "</tbody></table></div>" +
+        pagerHtml(runPage, allRuns.length, "个实例") +
+      "</div>";
+  }
+  projectDetailEl.innerHTML = crumbs + head + configPanel + runTable;
+}
+
+/* 任务页「运行」：按任务当前配置重跑一次，产生新实例 */
+function runTaskNow(task) {
+  if (state.running) { showError("已有分析在进行中，请稍候"); return; }
+  var runBtn = document.getElementById("task-run-btn");
+  var runLabel = document.getElementById("task-run-label");
+  var spinner = document.getElementById("task-run-spinner");
+  if (runBtn) runBtn.disabled = true;
+  if (spinner) spinner.classList.add("on");
+  if (runLabel) runLabel.textContent = "运行中…";
+  apiFetch("/api/tasks/" + task.id + "/run", { method: "POST", timeout: (state.timeout + 30) * 1000 })
+    .then(readJson)
+    .then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || "运行失败");
+      showSuccess("实例 " + (data.task.run_seq || "") + " 已完成：" +
+        (data.task.status === "success" ? "成功" : "失败"));
+      return loadProjects().then(function () {
+        openTaskDetail(task.id);   // 回到任务页并刷新实例列表
+      });
+    })
+    .catch(function (err) { showError(err && err.message ? err.message : String(err)); })
+    .then(function () {
+      if (runBtn) runBtn.disabled = false;
+      if (spinner) spinner.classList.remove("on");
+      if (runLabel) runLabel.textContent = "▶ 运行";
+      updateRunButton();
+    });
 }
 
 /* 实例详情页：面包屑 项目 / 任务 / 实例 N，展示该次运行的全部信息 */

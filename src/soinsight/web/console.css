@@ -955,6 +955,31 @@ table.data td.wrap { word-break: break-all; }
 }
 .proj-topbar .back-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
 
+/* 任务详情页标题区：任务名 + 元信息 + 运行/修改分析项按钮 */
+.task-head {
+  display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap;
+  padding: 14px 18px; margin-bottom: 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.task-head .th-main { flex: 1; min-width: 0; }
+.task-head .th-name { margin: 0 0 6px; font-size: 19px; font-weight: 700; word-break: break-all; }
+.task-head .th-meta { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.task-head .th-desc { margin-top: 6px; font-size: 12.8px; color: var(--text); word-break: break-all; }
+.task-head .th-actions { display: flex; gap: 8px; flex: none; align-items: center; }
+.task-head .th-actions .primary { padding: 8px 20px; }
+.task-head .th-actions .ghost {
+  padding: 8px 16px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; font: inherit; font-size: 13.5px;
+}
+.task-head .th-actions .ghost:hover { border-color: var(--accent); color: var(--accent-strong); }
+/* 运行按钮内的 spinner（与向导 run-btn 同款） */
+.task-head .spinner {
+  width: 12px; height: 12px; border: 2px solid transparent; display: none;
+  border-top-color: currentColor; border-left-color: currentColor;
+  border-radius: 50%; animation: spin 1s linear infinite; margin-right: 6px;
+}
+.task-head .spinner.on { display: inline-block; }
+
 /* 项目头横幅（渐变 + 头像首字母） */
 .proj-banner {
   display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
