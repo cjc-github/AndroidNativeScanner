@@ -1,4 +1,4 @@
-# SOInsight 一键启动（Windows / PowerShell）
+﻿# SOInsight 一键启动（Windows / PowerShell）
 # 自动找 Python、建虚拟环境、装依赖、启动 Web 控制台。
 #
 # 用法：
@@ -171,7 +171,8 @@ try {
     if (-not (Test-Path $ReqFile)) { Die "未找到 requirements.txt" }
 
     $needInstall = $true
-    if ((Test-Path $Marker) -and $active) {
+    # $active 只在 Get-MirrorArgs 函数内可见，不能当这里的条件，否则恒为假、每次都重装依赖
+    if (Test-Path $Marker) {
         $recorded = (Get-Content $Marker -Raw -ErrorAction SilentlyContinue)
         if ($recorded -and $recorded.Trim() -eq (Get-ReqHash)) {
             $needInstall = $false
