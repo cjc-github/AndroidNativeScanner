@@ -361,6 +361,7 @@ var presetModalCaps = $("preset-modal-caps");
 var presetModalCapsWrap = $("preset-modal-caps-wrap");
 var presetModalSave = $("preset-modal-save");
 var presetModalCancel = $("preset-modal-cancel");
+var runBreadcrumbEl = $("run-breadcrumb");        // 结果视图顶部的实例面包屑
 var projectListEl = $("project-list");            // 项目管理列表容器
 var projectDetailEl = $("project-detail");        // 项目详情容器
 var projectSearch = $("project-search");          // 项目搜索框
@@ -1408,11 +1409,35 @@ function viewTaskRun(runId) {
       if (!run || !run.result) throw new Error((data && data.error) || "实例结果不存在");
       state.response = run.result;
       setSummaryIdentity(run.project_name, (run.task_name || "") + " · 实例 " + run.seq);
+      // 记录实例上下文并渲染结果视图顶部的面包屑（项目 / 任务 / 实例 N）
+      state.currentRun = run;
+      renderRunBreadcrumb(run);
       renderResults(run.result);
       switchView("results");
       refreshNavState();
     })
     .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+}
+
+/* 结果视图顶部的实例面包屑：项目 / 任务 / 实例 N，前两级点击跳回对应页面 */
+function renderRunBreadcrumb(run) {
+  if (!runBreadcrumbEl) return;
+  runBreadcrumbEl.hidden = false;
+  runBreadcrumbEl.innerHTML =
+    '<nav class="breadcrumb" aria-label="层级导航">' +
+      '<button type="button" class="crumb" data-back-projects>项目管理</button>' +
+      '<span class="crumb-sep">/</span>' +
+      '<button type="button" class="crumb" data-run-crumb-project>' + esc(run.project_name || "项目") + "</button>" +
+      '<span class="crumb-sep">/</span>' +
+      '<button type="button" class="crumb" data-run-crumb-task>' + esc(run.task_name || "任务") + "</button>" +
+      '<span class="crumb-sep">/</span>' +
+      '<span class="crumb current">实例 ' + esc(run.seq) + "</span>" +
+    "</nav>";
+}
+
+/* 隐藏结果视图面包屑（非实例回放场景：向导直接运行等） */
+function hideRunBreadcrumb() {
+  if (runBreadcrumbEl) { runBreadcrumbEl.hidden = true; runBreadcrumbEl.innerHTML = ""; }
 }
 
 function deleteTaskRun(runId) {
@@ -1458,6 +1483,7 @@ function showEmptyState(kind, message) {
   var cfg = EMPTY_STATES[kind] || EMPTY_STATES.idle;
   emptyState.className = cfg.cls;
   emptyState.hidden = false;
+  hideRunBreadcrumb();   // 空态没有实例上下文，面包屑一并隐藏
   emptyState.innerHTML =
     '<div class="es-title">' + esc(cfg.title) + "</div>" +
     '<div class="es-hint">' +
@@ -1778,6 +1804,21 @@ function bindEvents() {
   document.addEventListener("click", function (e) {
     // 点击三个点菜单与其弹层之外的区域时收起所有打开的菜单
     if (e.target.closest && !e.target.closest(".menu-wrap")) closeAllMenus();
+    // 结果视图面包屑：跳回项目列表 / 任务详情页
+    if (e.target.closest && e.target.closest("[data-back-projects]")) { switchView("config"); return; }
+    var runCrumbProject = e.target.closest ? e.target.closest("[data-run-crumb-project]") : null;
+    if (runCrumbProject) {
+      state.projectSubPage = null;
+      if (state.currentProjectId) { switchView("project"); renderProjectDetail(); }
+      else switchView("config");
+      return;
+    }
+    var runCrumbTask = e.target.closest ? e.target.closest("[data-run-crumb-task]") : null;
+    if (runCrumbTask) {
+      if (state.currentRun) openTaskDetail(state.currentRun.task_id);
+      else switchView("project");
+      return;
+    }
     var gotoBtn = e.target.closest ? e.target.closest("[data-goto-view]") : null;
     if (gotoBtn) { switchView(gotoBtn.dataset.gotoView); return; }
     var role = e.target.dataset ? e.target.dataset.role : "";
@@ -2671,6 +2712,8 @@ function runAnalysis() {
           (taskNameInput && taskNameInput.value.trim()) ||
             (targetNameInput && targetNameInput.value.trim()) || ""
         );
+        state.currentRun = null;   // 向导直接运行：无实例上下文，隐藏结果页面包屑
+        hideRunBreadcrumb();
         renderResults(data);
         loadProjects();   // 服务端已把任务写入数据库，刷新项目与任务列表
       });
@@ -3140,13 +3183,30 @@ function renderSummaryTask() {
     ["等价命令", (state.response.command || []).join(" ")],
     ["SHA-256", target.sha256 || "—"]
   ];
+  // 实例回放：把该次运行的配置与结果摘要补充到概览里（数据来自 task_runs）
+  var cur = state.currentRun;
+  if (cur) {
+    var capList = cur.capabilities || [];
+    var modeText = cur.mode === "scan" ? "组合扫描（basic + advanced + security）"
+      : capList.length ? capList.join(", ") : (cur.modules || "—");
+    rows.push(
+      ["实例", "第 " + cur.seq + " 次运行" + (cur.status === "success" ? "（成功）" : cur.status === "running" ? "（运行中）" : "（失败）")],
+      ["分析项", modeText],
+      ["分析器数", String(cur.analyzer_count) + " 个"],
+      ["发现项", String(cur.finding_count) + " 项"]
+    );
+    if (typeof cur.exit_code === "number") rows.push(["退出码", String(cur.exit_code)]);
+    if (cur.error_message) rows.push(["失败原因", cur.error_message]);
+  }
   // 容器本身已是 .kv，行直接作为其子元素，不再多包一层
   summaryTaskKv.innerHTML = rows.map(function (r) {
     var isCmd = r[0] === "等价命令";
     var isHash = r[0] === "SHA-256";
+    var isFail = r[0] === "失败原因";
     var valCls = isCmd ? "cmd" : (isHash || r[0] === "被测目标" ? "mono" : "");
+    var valStyle = isFail ? ' style="color:var(--fail)"' : "";
     return '<div><span class="k">' + esc(r[0]) + '</span>' +
-      '<span class="v ' + valCls + '">' + esc(r[1]) + '</span></div>';
+      '<span class="v ' + valCls + '"' + valStyle + '>' + esc(r[1]) + '</span></div>';
   }).join("");
 }
 

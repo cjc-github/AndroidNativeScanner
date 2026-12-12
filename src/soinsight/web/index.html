@@ -394,6 +394,8 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
       </div>
 
       <section id="results">
+        <!-- 实例结果面包屑：从任务详情点实例进来时显示（项目 / 任务 / 实例 N） -->
+        <div id="run-breadcrumb" class="proj-topbar" hidden></div>
         <div id="empty-state">
           <div class="es-title">还没有分析结果</div>
           <div class="es-hint">进入「项目管理」的项目详情，创建任务（选择目标文件和分析能力）并运行。</div>
