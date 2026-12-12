@@ -63,6 +63,14 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
       <span class="nav-text">任务管理</span>
       <span class="nav-badge" id="history-badge" hidden>0</span>
     </button>
+    <button class="nav-item" data-view="presets" type="button">
+      <span class="nav-ico" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>
+        </svg>
+      </span>
+      <span class="nav-text">分析脚本</span>
+    </button>
     <button class="nav-item" data-view="results" type="button" id="nav-results" disabled>
       <span class="nav-ico" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -253,6 +261,23 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
         <div class="modal-foot">
           <button type="button" class="small" id="confirm-cancel">取消</button>
           <button type="button" class="primary danger" id="confirm-ok">确认删除</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 任务详情弹窗：任务配置（可改分析项）+ 实例列表 -->
+    <div class="modal-overlay" id="taskdetail-modal" role="dialog" aria-modal="true"
+         aria-labelledby="taskdetail-title" hidden>
+      <div class="modal-box modal-wizard">
+        <div class="modal-head">
+          <div class="t" id="taskdetail-title">任务详情</div>
+          <button type="button" class="x" id="taskdetail-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body" id="taskdetail-body" style="overflow-y:auto">
+        </div>
+        <div class="modal-foot">
+          <span class="hint" id="taskdetail-hint"></span>
+          <button type="button" class="small" id="taskdetail-cancel">关闭</button>
         </div>
       </div>
     </div>
@@ -479,6 +504,50 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
         </div>
       </div>
     </section>
+
+    <!-- ===== 视图：分析脚本管理 ===== -->
+    <section class="view" data-view="presets">
+      <div class="panel">
+        <div class="list-head">
+          <div class="lh-main">
+            <h2>分析脚本管理</h2>
+            <div class="lh-sub">预置分析脚本 = 一组分析项组合。创建任务时选中即可一键套用；这里可以新增、编辑、删除。</div>
+          </div>
+          <div class="lh-actions">
+            <button class="primary" id="preset-new" type="button">＋ 新建脚本</button>
+          </div>
+        </div>
+        <div id="preset-admin-list"></div>
+      </div>
+    </section>
+
+    <!-- 新建/编辑分析脚本弹窗 -->
+    <div class="modal-overlay" id="preset-modal" role="dialog" aria-modal="true"
+         aria-labelledby="preset-modal-title" hidden>
+      <div class="modal-box modal-small">
+        <div class="modal-head">
+          <div class="t" id="preset-modal-title">新建脚本</div>
+          <button type="button" class="x" id="preset-modal-close" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <label class="form-label" for="preset-modal-name">脚本名称 <span class="req">*</span></label>
+          <input id="preset-modal-name" placeholder="例如：常规安全审计" spellcheck="false">
+          <label class="form-label" for="preset-modal-mode" style="margin-top:14px">分析模式</label>
+          <select id="preset-modal-mode">
+            <option value="multi">自选分析项</option>
+            <option value="scan">组合扫描（basic + advanced + security 全量）</option>
+          </select>
+          <div id="preset-modal-caps-wrap" style="margin-top:14px">
+            <label class="form-label">分析项（至少勾选一项）</label>
+            <div id="preset-modal-caps" class="preset-caps-grid"></div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="small" id="preset-modal-cancel">取消</button>
+          <button type="button" class="primary" id="preset-modal-save">保存</button>
+        </div>
+      </div>
+    </div>
 
     <!-- ===== 视图：设置 ===== -->
     <section class="view" data-view="settings">

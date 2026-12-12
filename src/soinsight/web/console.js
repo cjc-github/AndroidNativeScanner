@@ -350,6 +350,19 @@ var presetName = $("preset-name");                // 保存预置时的名称输
 var presetApplyBtn = $("preset-apply");
 var presetSaveBtn = $("preset-save");
 var presetDeleteBtn = $("preset-delete");
+var presetAdminList = $("preset-admin-list");      // 分析脚本管理页列表容器
+var presetAdminList = $("preset-admin-list");      // 分析脚本管理页列表容器
+var presetModal = $("preset-modal");               // 新建/编辑脚本弹窗
+var presetModalTitle = $("preset-modal-title");
+var presetModalName = $("preset-modal-name");
+var presetModalMode = $("preset-modal-mode");
+var presetModalCaps = $("preset-modal-caps");
+var presetModalCapsWrap = $("preset-modal-caps-wrap");
+var presetModalSave = $("preset-modal-save");
+var presetModalCancel = $("preset-modal-cancel");
+var taskDetailModal = $("taskdetail-modal");       // 任务详情弹窗（配置 + 实例）
+var taskDetailBody = $("taskdetail-body");
+var taskDetailHint = $("taskdetail-hint");
 var projectListEl = $("project-list");            // 项目管理列表容器
 var projectDetailEl = $("project-detail");        // 项目详情容器
 var projectSearch = $("project-search");          // 项目搜索框
@@ -410,6 +423,7 @@ var overviewTrend = $("overview-trend");
 var overviewTrendSummary = $("overview-trend-summary");
 var overviewFailures = $("overview-failures");
 var overviewProjects = $("overview-projects");
+var taskRunsEl = $("task-runs");                   // 任务实例列表容器（详情页注入）
 
 /* ================= 项目与任务 ================= */
 
@@ -1021,18 +1035,196 @@ function loadTasks() {
 }
 
 function openTask(taskId) {
+  /* 三级模型：任务 = 配置容器。点任务名打开详情弹窗（配置 + 实例列表），
+     实例才是每一次实际运行的结果；「查看结果」回放最近一次实例。 */
+  openTaskDetail(taskId);
+}
+
+/* ---------- 任务详情弹窗：任务配置（可改分析项） + 实例列表 ---------- */
+
+var taskDetailTaskId = null;
+
+function closeTaskDetail() {
+  closeDialog(taskDetailModal);
+  taskDetailTaskId = null;
+}
+
+function openTaskDetail(taskId) {
+  if (!taskDetailModal) {   // 弹窗缺失时退回旧行为：直接回放结果
+    apiFetch("/api/tasks/" + taskId, { cache: "no-store" })
+      .then(readJson)
+      .then(function (data) {
+        var task = data && data.task;
+        if (!task || !task.result) throw new Error((data && data.error) || "任务结果不存在");
+        state.response = task.result;
+        setSummaryIdentity(task.project_name, task.name);
+        renderResults(task.result);
+        switchView("results");
+        refreshNavState();
+      })
+      .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+    return;
+  }
+  taskDetailTaskId = taskId;
   apiFetch("/api/tasks/" + taskId, { cache: "no-store" })
     .then(readJson)
     .then(function (data) {
       var task = data && data.task;
-      if (!task || !task.result) throw new Error((data && data.error) || "任务结果不存在");
-      state.response = task.result;
-      setSummaryIdentity(task.project_name, task.name);
-      renderResults(task.result);
+      if (!task) throw new Error((data && data.error) || "任务不存在");
+      return apiFetch("/api/tasks/" + taskId + "/runs", { cache: "no-store" })
+        .then(readJson)
+        .then(function (runsData) {
+          renderTaskDetail(task, (runsData && runsData.runs) || []);
+        });
+    })
+    .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+}
+
+function renderTaskDetail(task, runs) {
+  taskDetailTitle();
+  var caps = (task.capabilities || []).join(", ");
+  var modeLabel = task.mode === "scan" ? "组合扫描（basic + advanced + security）"
+    : task.mode === "single" ? "单能力：" + caps
+    : "自选分析项 " + (task.capabilities || []).length + " 项" + (caps ? "：" + caps : "");
+  var meta =
+    '<div class="kv" style="margin-bottom:14px">' +
+      '<div class="k">所属项目</div><div class="v">' + esc(task.project_name || "—") + "</div>" +
+      '<div class="k">目标</div><div class="v">' + esc(task.target_name || "—") + "</div>" +
+      '<div class="k">分析项</div><div class="v">' + esc(modeLabel) + "</div>" +
+      '<div class="k">实例数</div><div class="v">' + esc(runs.length) + " 次</div>" +
+    "</div>";
+  var runList;
+  if (!runs.length) {
+    runList = '<p class="hint">这个任务还没有运行记录。</p>';
+  } else {
+    runList = '<div class="run-list">' + runs.map(function (r) {
+      var stamp = fmtTime(new Date(r.created_at * 1000).toISOString());
+      var caps2 = r.mode === "scan" ? "组合扫描"
+        : (r.capabilities || []).length + " 项";
+      return '<div class="run-item" data-run-id="' + esc(r.id) + '">' +
+        '<span class="ri-seq">实例 ' + esc(r.seq) + "</span>" +
+        '<div class="ri-main">' +
+          '<div class="ri-meta">' + esc(stamp) + " · " + esc(r.target_name || "—") +
+            " · " + esc(caps2) + " · " + esc(r.analyzer_count) + " 个分析器 · " +
+            esc(r.finding_count) + " 项发现" +
+            (typeof r.duration_ms === "number" ? " · " + esc((r.duration_ms / 1000).toFixed(1)) + " s" : "") +
+          "</div>" +
+        "</div>" +
+        '<span class="chip ' + (r.status === "success" ? "ok" : "fail") + '">' +
+          esc(r.status === "success" ? "成功" : "失败") + "</span>" +
+        '<div class="ri-acts">' +
+          '<button type="button" class="small" data-run-view="' + esc(r.id) + '">查看结果</button>' +
+          '<button type="button" class="small danger-btn" data-run-del="' + esc(r.id) + '">删除</button>' +
+        "</div>" +
+      "</div>";
+    }).join("") + "</div>";
+  }
+  taskDetailBody.innerHTML =
+    "<h3 style=\"margin:0 0 10px;font-size:14.5px\">" + esc(task.name) + "</h3>" +
+    meta +
+    '<div class="ss-head"><h2>运行实例</h2>' +
+      '<span class="ss-sub">每次运行产生一个实例，点击可回放当时的结果。</span>' +
+      '<span class="ss-actions"><button type="button" class="small" id="taskdetail-edit-caps">修改分析项</button></span>' +
+    "</div>" +
+    runList;
+  taskDetailHint.textContent = "";
+  openDialog(taskDetailModal);
+  var editBtn = taskDetailBody.querySelector("#taskdetail-edit-caps");
+  if (editBtn) editBtn.addEventListener("click", function () { openTaskCapsEditor(task); });
+}
+
+function taskDetailTitle() {
+  // 标题由 renderTaskDetail 内部逻辑统一设置
+  var el = $("taskdetail-title");
+  if (el) el.textContent = "任务详情";
+}
+
+/* 打开分析项编辑器：复用脚本管理弹窗的能力勾选网格，但保存目标是任务 */
+function openTaskCapsEditor(task) {
+  if (!presetModal) { showError("当前页面不支持编辑分析项"); return; }
+  presetEditTarget = null;
+  presetModalTitle.textContent = "修改分析项 — " + task.name;
+  presetModalName.value = task.name;
+  // 任务编辑不改名：整行（label + 输入框）一起藏掉
+  var nameLabel = document.querySelector('label[for="preset-modal-name"]');
+  if (nameLabel) nameLabel.hidden = true;
+  presetModalName.hidden = true;
+  presetModalMode.value = task.mode === "scan" ? "scan" : "multi";
+  presetModalCapsWrap.hidden = presetModalMode.value === "scan";
+  renderPresetModalCaps(task.capabilities || []);
+  presetModalSave.textContent = "保存分析项";
+  presetModalSave.dataset.mode = "task";
+  presetModalSave.dataset.taskId = String(task.id);
+  openDialog(presetModal);
+  setTimeout(function () { presetModalMode.focus(); }, 30);
+}
+
+function saveTaskCaps(taskId) {
+  var mode = presetModalMode.value === "scan" ? "scan" : "multi";
+  var caps = [];
+  if (mode === "multi") {
+    presetModalCaps.querySelectorAll("input:checked").forEach(function (box) {
+      caps.push(box.value);
+    });
+    if (!caps.length) { showError("请至少勾选一项分析项"); return; }
+  }
+  var params = new URLSearchParams();
+  params.set("mode", mode);
+  if (mode === "multi") params.set("capabilities", caps.join(","));
+  apiFetch("/api/tasks/" + taskId + "?" + params.toString(), { method: "PATCH" })
+    .then(readJson)
+    .then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || "保存分析项失败");
+      resetPresetModalSave();
+      closePresetModal();
+      showSuccess("分析项已更新，下一次运行将按新配置执行");
+      openTaskDetail(taskId);   // 刷新详情
+      loadProjects();
+    })
+    .catch(function (err) {
+      resetPresetModalSave();
+      showError(err && err.message ? err.message : String(err));
+    });
+}
+
+function resetPresetModalSave() {
+  if (!presetModalSave) return;
+  presetModalSave.textContent = "保存";
+  delete presetModalSave.dataset.mode;
+  delete presetModalSave.dataset.taskId;
+  var nameLabel = document.querySelector('label[for="preset-modal-name"]');
+  if (nameLabel) nameLabel.hidden = false;
+  if (presetModalName) presetModalName.hidden = false;
+}
+
+/* 回放某个实例的结果到结果视图 */
+function viewTaskRun(runId) {
+  apiFetch("/api/task-runs/" + runId, { cache: "no-store" })
+    .then(readJson)
+    .then(function (data) {
+      var run = data && data.run;
+      if (!run || !run.result) throw new Error((data && data.error) || "实例结果不存在");
+      state.response = run.result;
+      setSummaryIdentity(run.project_name, (run.task_name || "") + " · 实例 " + run.seq);
+      renderResults(run.result);
+      closeTaskDetail();
       switchView("results");
       refreshNavState();
     })
     .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+}
+
+function deleteTaskRun(runId) {
+  openConfirm("删除实例", "确定删除这个运行实例吗？实例的结果将一并删除。", function () {
+    apiFetch("/api/task-runs/" + runId, { method: "DELETE" })
+      .then(readJson)
+      .then(function (data) {
+        if (!data || !data.ok) throw new Error((data && data.error) || "删除实例失败");
+        showSuccess("实例已删除");
+        if (taskDetailTaskId) openTaskDetail(taskDetailTaskId);
+      })
+      .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+  });
 }
 
 /* ================= 结果视图空态 ================= */
@@ -1252,6 +1444,29 @@ function bindEvents() {
       if (e.key === "Enter") { e.preventDefault(); saveCurrentPreset(); }
     });
   }
+  // 分析脚本管理页（CRUD）与其弹窗
+  if (presetAdminList) presetAdminList.addEventListener("click", onPresetAdminClick);
+  if (taskDetailModal) {
+    taskDetailBody.addEventListener("click", function (e) {
+      var view = e.target.closest ? e.target.closest("[data-run-view]") : null;
+      if (view) { viewTaskRun(Number(view.getAttribute("data-run-view"))); return; }
+      var del = e.target.closest ? e.target.closest("[data-run-del]") : null;
+      if (del) { deleteTaskRun(Number(del.getAttribute("data-run-del"))); return; }
+    });
+    $("taskdetail-close").addEventListener("click", closeTaskDetail);
+    $("taskdetail-cancel").addEventListener("click", closeTaskDetail);
+    taskDetailModal.addEventListener("click", function (e) { if (e.target === taskDetailModal) closeTaskDetail(); });
+  }
+  if (presetModalSave) presetModalSave.addEventListener("click", savePresetModal);
+  if (presetModalCancel) presetModalCancel.addEventListener("click", closePresetModal);
+  if (presetModal) {
+    $("preset-modal-close").addEventListener("click", closePresetModal);
+    presetModal.addEventListener("click", function (e) { if (e.target === presetModal) closePresetModal(); });
+    presetModalName.addEventListener("keydown", function (e) { if (e.key === "Enter") savePresetModal(); });
+    presetModalMode.addEventListener("change", function () {
+      presetModalCapsWrap.hidden = presetModalMode.value === "scan";
+    });
+  }
   $("project-new").addEventListener("click", openProjectModal);
   $("overview-retry").addEventListener("click", function () { checkHealth(); });
   projectModalClose.addEventListener("click", closeProjectModal);
@@ -1277,6 +1492,8 @@ function bindEvents() {
     if (taskModal && !taskModal.hidden && state.running) return;
     if (confirmModal && !confirmModal.hidden) { closeConfirm(); return; }
     if (editModal && !editModal.hidden) { closeEditModal(); return; }
+    if (taskDetailModal && !taskDetailModal.hidden) { closeTaskDetail(); return; }
+    if (presetModal && !presetModal.hidden) { closePresetModal(); return; }
     if (projectModal && !projectModal.hidden) { closeProjectModal(); return; }
     if (taskModal && !taskModal.hidden) { closeTaskModal(); return; }
     closeAllMenus();
@@ -1843,10 +2060,12 @@ function loadPresets() {
     .then(function (data) {
       state.presets = (data && data.presets) || [];
       renderPresetOptions();
+      renderPresetAdmin();   // 管理页若正开着，也同步刷新
     })
     .catch(function () {
       state.presets = [];
       renderPresetOptions();
+      renderPresetAdmin();
     });
 }
 
@@ -1938,6 +2157,139 @@ function deleteSelectedPreset() {
   });
 }
 
+/* ================= 分析脚本管理页（完整 CRUD） ================= */
+
+/* presetModal 编辑目标：null = 新建；{ id } = 编辑已有脚本 */
+var presetEditTarget = null;
+
+function openPresetModal(preset) {
+  if (!presetModal) return;
+  presetEditTarget = preset ? { id: preset.id, name: preset.name } : null;
+  presetModalTitle.textContent = preset ? "编辑脚本" : "新建脚本";
+  presetModalName.value = preset ? preset.name : "";
+  presetModalName.hidden = false;   // 清掉任务编辑留下的隐藏态
+  var nameLabel = document.querySelector('label[for="preset-modal-name"]');
+  if (nameLabel) nameLabel.hidden = false;
+  presetModalMode.value = preset && preset.mode === "scan" ? "scan" : "multi";
+  presetModalCapsWrap.hidden = presetModalMode.value === "scan";
+  renderPresetModalCaps(preset ? preset.capabilities || [] : []);
+  if (presetModalSave) {
+    presetModalSave.textContent = "保存";
+    delete presetModalSave.dataset.mode;
+    delete presetModalSave.dataset.taskId;
+  }
+  openDialog(presetModal);
+  setTimeout(function () { presetModalName.focus(); }, 30);
+}
+
+function closePresetModal() {
+  closeDialog(presetModal);
+  presetEditTarget = null;
+}
+
+function renderPresetModalCaps(selected) {
+  if (!presetModalCaps) return;
+  var chosen = selected || [];
+  presetModalCaps.innerHTML = PRESETS.map(function (cap) {
+    var meta = CATALOG_META[cap.id] || {};
+    var on = chosen.indexOf(cap.id) >= 0;
+    return '<label><input type="checkbox" value="' + esc(cap.id) + '"' + (on ? " checked" : "") + ">" +
+      "<span>" + esc(meta.name || cap.name || cap.id) + "</span></label>";
+  }).join("");
+}
+
+function savePresetModal() {
+  if (!presetModal) return;
+  // 保存目标分流：dataset.mode = "task" 时保存的是任务的分析项配置
+  if (presetModalSave && presetModalSave.dataset.mode === "task") {
+    saveTaskCaps(Number(presetModalSave.dataset.taskId));
+    return;
+  }
+  var name = presetModalName.value.trim();
+  if (!name) { showError("请填写脚本名称"); presetModalName.focus(); return; }
+  var mode = presetModalMode.value === "scan" ? "scan" : "multi";
+  var caps = [];
+  if (mode === "multi") {
+    presetModalCaps.querySelectorAll("input:checked").forEach(function (box) {
+      caps.push(box.value);
+    });
+    if (!caps.length) { showError("请至少勾选一项分析项"); return; }
+  }
+  var params = new URLSearchParams();
+  params.set("name", name);
+  params.set("mode", mode);
+  if (mode === "multi") params.set("capabilities", caps.join(","));
+  var editing = presetEditTarget;
+  var request = editing
+    ? apiFetch("/api/presets/" + encodeURIComponent(editing.id) + "?" + params.toString(), { method: "PATCH" })
+    : apiFetch("/api/presets?" + params.toString(), { method: "POST" });
+  request
+    .then(readJson)
+    .then(function (data) {
+      if (!data || !data.ok) throw new Error((data && data.error) || "保存脚本失败");
+      closePresetModal();
+      showSuccess((editing ? "脚本「" + name + "」已更新" : "脚本「" + name + "」已创建"));
+      return loadPresets();
+    })
+    .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+}
+
+function renderPresetAdmin() {
+  if (!presetAdminList) return;
+  if (!state.presets.length) {
+    presetAdminList.innerHTML =
+      '<div class="empty-block">' +
+        '<div class="eb-title">还没有分析脚本</div>' +
+        '<div class="eb-hint">把常用的分析项组合保存成脚本，创建任务时选中即可一键套用。</div>' +
+      "</div>";
+    return;
+  }
+  presetAdminList.innerHTML = state.presets.map(function (p) {
+    var caps = p.mode === "scan"
+      ? "组合扫描：basic + advanced + security 全量"
+      : "分析项 " + p.capabilities.length + " 项：" + (p.capabilities.join("、") || "（无）");
+    var stamp = p.updated_at ? fmtTime(new Date(p.updated_at * 1000).toISOString()) : "";
+    return '<div class="preset-admin-row" data-preset-id="' + esc(p.id) + '">' +
+      '<div class="pa-main">' +
+        '<div class="pa-name">' + esc(p.name) + "</div>" +
+        '<div class="pa-meta">' + esc(caps) +
+          (stamp ? " · 更新于 " + esc(stamp) : "") + "</div>" +
+      "</div>" +
+      '<div class="pa-acts">' +
+        '<button type="button" class="small" data-preset-edit="' + esc(p.id) + '">编辑</button>' +
+        '<button type="button" class="small danger-btn" data-preset-del="' + esc(p.id) + '">删除</button>' +
+      "</div>" +
+    "</div>";
+  }).join("");
+}
+
+function onPresetAdminClick(e) {
+  if (e.target.closest && e.target.closest("#preset-new")) { openPresetModal(null); return; }
+  var editBtn = e.target.closest ? e.target.closest("[data-preset-edit]") : null;
+  if (editBtn) {
+    var id = editBtn.getAttribute("data-preset-edit");
+    var p = state.presets.filter(function (x) { return x.id === id; })[0];
+    if (p) openPresetModal(p);
+    return;
+  }
+  var delBtn = e.target.closest ? e.target.closest("[data-preset-del]") : null;
+  if (delBtn) {
+    var did = delBtn.getAttribute("data-preset-del");
+    var dp = state.presets.filter(function (x) { return x.id === did; })[0];
+    if (!dp) return;
+    openConfirm("删除脚本", "确定删除分析脚本「" + dp.name + "」吗？", function () {
+      apiFetch("/api/presets/" + encodeURIComponent(dp.id), { method: "DELETE" })
+        .then(readJson)
+        .then(function (data) {
+          if (!data || !data.ok) throw new Error((data && data.error) || "删除脚本失败");
+          showSuccess("脚本「" + dp.name + "」已删除");
+          return loadPresets();
+        })
+        .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
+    });
+  }
+}
+
 /* ================= 视图切换 ================= */
 
 function switchView(name) {
@@ -1958,6 +2310,7 @@ function switchView(name) {
   });
   if (name === "overview") { renderOverview(); loadOverview(); }
   if (name === "history") renderHistory();
+  if (name === "presets") renderPresetAdmin();
   if (name === "settings") renderSettings();
   if (name !== "results") savePrefs();
   window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
