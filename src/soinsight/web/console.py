@@ -752,6 +752,108 @@ def _create_task(
         return task
 
 
+def _create_running_run(task_id: int) -> dict | None:
+    """异步运行入口：立即插入一条 status=running 的实例并返回。
+
+    后台线程执行完毕后由 _finish_task_run 回填状态与结果。
+    """
+    now = time.time()
+    with _db_conn() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if task is None:
+            return None
+        seq_row = conn.execute(
+            "SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM task_runs WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        seq = int(seq_row["next"])
+        cursor = conn.execute(
+            """
+            INSERT INTO task_runs (
+                task_id, seq, status, target_name, target_path, mode, capabilities, modules,
+                result_json, created_at
+            ) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, '{}', ?)
+            """,
+            (
+                task_id,
+                seq,
+                task["target_name"],
+                task["target_path"],
+                task["mode"],
+                task["capabilities"],
+                task["modules"],
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM task_runs WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        conn.execute(
+            "UPDATE tasks SET status = 'running', updated_at = ? WHERE id = ?",
+            (now, task_id),
+        )
+        return _run_dict(row)
+
+
+def _finish_task_run(run_id: int, data: dict) -> None:
+    """异步运行完成：把结果回填到 running 实例，并刷新任务聚合列。"""
+    payload = data.get("payload") if isinstance(data, dict) else None
+    result = (payload or {}).get("result") if isinstance(payload, dict) else None
+    results = result.get("results") if isinstance(result, dict) and isinstance(result.get("results"), dict) else {}
+    findings = result.get("findings") if isinstance(result, dict) else []
+    if not isinstance(findings, list):
+        findings = []
+    status = "success" if data.get("ok") else "error"
+    error_message = data.get("error")
+    if not isinstance(error_message, str):
+        error_message = ""
+    now = time.time()
+    with _db_conn() as conn:
+        run = conn.execute("SELECT * FROM task_runs WHERE id = ?", (run_id,)).fetchone()
+        if run is None:
+            return
+        conn.execute(
+            """
+            UPDATE task_runs SET status = ?, command = ?, exit_code = ?, duration_ms = ?,
+                analyzer_count = ?, finding_count = ?, severity_counts = ?,
+                error_message = ?, result_json = ?
+            WHERE id = ?
+            """,
+            (
+                status,
+                json.dumps(data.get("command") or [], ensure_ascii=False),
+                data.get("exit_code"),
+                data.get("duration_ms"),
+                len(results),
+                len(findings),
+                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
+                error_message,
+                json.dumps(_without_report(data), ensure_ascii=False),
+                run_id,
+            ),
+        )
+        # 任务聚合列跟随最近一次实例；running 实例结束时任务也回到终态
+        conn.execute(
+            """
+            UPDATE tasks SET status = ?, command = ?, exit_code = ?, duration_ms = ?,
+                analyzer_count = ?, finding_count = ?, severity_counts = ?,
+                error_message = ?, result_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                status,
+                json.dumps(data.get("command") or [], ensure_ascii=False),
+                data.get("exit_code"),
+                data.get("duration_ms"),
+                len(results),
+                len(findings),
+                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
+                error_message,
+                json.dumps(_without_report(data), ensure_ascii=False),
+                now,
+                run["task_id"],
+            ),
+        )
+
+
 def _list_tasks(project_id: int | None = None) -> list[dict]:
     sql = """
         SELECT t.*, p.name AS project_name FROM tasks t
@@ -2130,7 +2232,8 @@ class Handler(BaseHTTPRequestHandler):
 
         rerun_match = _TASK_RUN_ACTION_ROUTE.fullmatch(parsed.path)
         if rerun_match:
-            """按任务已有配置重新运行：产生一个新实例（seq 递增）。"""
+            """按任务已有配置异步重跑：立即落库 running 实例并返回，
+            后台线程执行子进程，完成后由 _finish_task_run 回填结果。"""
             self._discard_body()
             task = _get_task(int(rerun_match.group(1)))
             if task is None:
@@ -2155,34 +2258,30 @@ class Handler(BaseHTTPRequestHandler):
                     HTTPStatus.TOO_MANY_REQUESTS,
                 )
                 return
-            try:
-                result = _run_analysis(
-                    mode,
-                    capabilities[0] if capabilities else "",
-                    modules,
-                    target,
-                    capabilities if mode == "multi" else (),
-                )
-            finally:
-                _ANALYSIS_LOCK.release()
-            new_task = _create_task(
-                task["project_id"],
-                task["name"],
-                result,
-                target_name=task["target_name"] or target.name,
-                target_path=str(target),
-                mode=mode,
-                capabilities=capabilities,
-                modules=modules if mode == "scan" else "",
-                description=task["description"] or "",
-            )
-            if not new_task:
+            _ANALYSIS_LOCK.release()
+            run = _create_running_run(task["id"])
+            if not run:
                 self._send_json(
-                    {"ok": False, "error": "任务落库失败（项目可能已被删除）"},
+                    {"ok": False, "error": "实例创建失败（项目可能已被删除）"},
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                 )
                 return
-            self._send_json({"ok": True, "task": new_task})
+
+            def _worker() -> None:
+                try:
+                    result = _run_analysis(
+                        mode,
+                        capabilities[0] if capabilities else "",
+                        modules,
+                        target,
+                        capabilities if mode == "multi" else (),
+                    )
+                except Exception as exc:  # pragma: no cover - 防御：后台线程不允许静默死亡
+                    result = {"ok": False, "error": f"运行异常: {exc}", "payload": None}
+                _finish_task_run(run["id"], result)
+
+            threading.Thread(target=_worker, daemon=True, name=f"task-run-{run['id']}").start()
+            self._send_json({"ok": True, "run": run})
             return
 
         if parsed.path not in ("/api/analyze", "/api/jobs"):

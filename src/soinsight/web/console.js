@@ -1201,10 +1201,13 @@ function renderTaskPage(task, runs) {
         '<td>' + esc(caps2) + " · " + esc(r.analyzer_count) + " 个分析器</td>" +
         '<td>' + esc(r.finding_count) + " 项</td>" +
         '<td class="c-time">' + (typeof r.duration_ms === "number" ? esc((r.duration_ms / 1000).toFixed(1)) + " s" : "—") + "</td>" +
-        '<td class="c-status">' + '<span class="chip ' + (r.status === "success" ? "ok" : "fail") + '">' + esc(r.status === "success" ? "成功" : "失败") + "</span></td>" +
+        '<td class="c-status">' + '<span class="chip ' + (r.status === "success" ? "ok" : r.status === "running" ? "info" : "fail") + '">' +
+          esc(r.status === "success" ? "成功" : r.status === "running" ? "运行中" : "失败") + "</span></td>" +
         '<td class="c-actions"><div class="row-actions">' +
-          '<button type="button" class="small" data-run-view="' + esc(r.id) + '">查看结果</button>' +
-          '<button type="button" class="small danger-btn" data-run-del="' + esc(r.id) + '">删除</button>' +
+          '<button type="button" class="small" data-run-view="' + esc(r.id) + '"' +
+            (r.status === "running" ? " disabled title=\"实例运行中，结束后可查看\"" : "") + '>查看结果</button>' +
+          '<button type="button" class="small danger-btn" data-run-del="' + esc(r.id) + '"' +
+            (r.status === "running" ? " disabled" : "") + '>删除</button>' +
         "</div></td>" +
       "</tr>";
     }).join("");
@@ -1221,7 +1224,7 @@ function renderTaskPage(task, runs) {
   projectDetailEl.innerHTML = crumbs + head + configPanel + runTable;
 }
 
-/* 任务页「运行」：按任务当前配置重跑一次，产生新实例 */
+/* 任务页「运行」：异步启动，立即显示"运行中"实例行，轮询直到结束 */
 function runTaskNow(task) {
   if (state.running) { showError("已有分析在进行中，请稍候"); return; }
   var runBtn = document.getElementById("task-run-btn");
@@ -1229,23 +1232,42 @@ function runTaskNow(task) {
   var spinner = document.getElementById("task-run-spinner");
   if (runBtn) runBtn.disabled = true;
   if (spinner) spinner.classList.add("on");
-  if (runLabel) runLabel.textContent = "运行中…";
-  apiFetch("/api/tasks/" + task.id + "/run", { method: "POST", timeout: (state.timeout + 30) * 1000 })
+  if (runLabel) runLabel.textContent = "启动中…";
+  apiFetch("/api/tasks/" + task.id + "/run", { method: "POST", timeout: 30000 })
     .then(readJson)
     .then(function (data) {
-      if (!data || !data.ok) throw new Error((data && data.error) || "运行失败");
-      showSuccess("实例 " + (data.task.run_seq || "") + " 已完成：" +
-        (data.task.status === "success" ? "成功" : "失败"));
-      return loadProjects().then(function () {
-        openTaskDetail(task.id);   // 回到任务页并刷新实例列表
-      });
+      if (!data || !data.ok) throw new Error((data && data.error) || "启动失败");
+      var run = data.run;
+      showNotice("实例 " + run.seq + " 已启动，正在运行…");
+      if (runBtn) runBtn.disabled = true;
+      if (runLabel) runLabel.textContent = "运行中…";
+      // 立即重渲染任务页：实例 +1，新行显示"运行中"徽标（操作按钮禁用）
+      loadProjects().then(function () { openTaskDetail(task.id); });
+      // 轮询实例状态：running → success/error
+      var poll = setInterval(function () {
+        apiFetch("/api/task-runs/" + run.id, { cache: "no-store", timeout: 10000 })
+          .then(readJson)
+          .then(function (r) {
+            var cur = r && r.run;
+            if (!cur) return;
+            if (cur.status !== "running") {
+              clearInterval(poll);
+              showSuccess("实例 " + cur.seq + " 已完成：" + (cur.status === "success" ? "成功" : "失败"));
+              if (runBtn) runBtn.disabled = false;
+              if (spinner) spinner.classList.remove("on");
+              if (runLabel) runLabel.textContent = "▶ 运行";
+              loadProjects().then(function () { openTaskDetail(task.id); });
+            }
+            /* running 期间不改页面：表格里的"运行中"徽标由启动时的重渲染给出 */
+          })
+          .catch(function () { /* 单次轮询失败忽略，下个周期重试 */ });
+      }, 1500);
     })
-    .catch(function (err) { showError(err && err.message ? err.message : String(err)); })
-    .then(function () {
+    .catch(function (err) {
+      showError(err && err.message ? err.message : String(err));
       if (runBtn) runBtn.disabled = false;
       if (spinner) spinner.classList.remove("on");
       if (runLabel) runLabel.textContent = "▶ 运行";
-      updateRunButton();
     });
 }
 
