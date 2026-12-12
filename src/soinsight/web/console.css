@@ -1226,6 +1226,9 @@ details.raw pre, #panel-raw pre {
   border: 1px solid var(--border-strong); border-radius: 8px;
   font: inherit; background: var(--surface-2); color: var(--text);
 }
+/* 复选框是原生小方块，不能被 100% 拉宽（否则把同行的文字挤到最右） */
+.modal-body input[type="checkbox"],
+.modal-body input[type="radio"] { width: auto; padding: 0; border: none; background: none; }
 .modal-body input:focus,
 .modal-body textarea:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
 .modal-body textarea { resize: vertical; }
@@ -1616,9 +1619,14 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--acc
 /* 脚本弹窗里的分析项树：children 自带折叠高度控制，网格不再自设 max-height；
    能力 id 用等宽小字放右侧，方便与 CLI 对照 */
 #preset-modal-caps { display: grid; grid-template-columns: 1fr; gap: 10px; max-height: none; }
-#preset-modal-caps .preset-caps-grid { max-height: none; }
+#preset-modal-caps .preset-caps-grid { max-height: none; grid-template-columns: 1fr; }
 #preset-modal-caps .preset-caps-grid.open { max-height: none; }
 #preset-modal-caps label { justify-content: flex-start; gap: 8px; }
+#preset-modal-caps label > span:first-of-type {
+  /* 名称紧随复选框左对齐；中英文混排时不换行，过长省略 */
+  flex: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-align: left;
+}
 #preset-modal-caps label .pm-id {
   margin-left: auto; font-family: var(--mono); font-size: 10.5px;
   color: var(--muted); white-space: nowrap;
