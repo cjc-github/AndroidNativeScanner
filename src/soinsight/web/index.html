@@ -524,7 +524,8 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
     <!-- 新建/编辑分析脚本弹窗 -->
     <div class="modal-overlay" id="preset-modal" role="dialog" aria-modal="true"
          aria-labelledby="preset-modal-title" hidden>
-      <div class="modal-box modal-small">
+      <!-- 固定尺寸：展开/折叠分析项、切换分析模式都不改变窗口大小 -->
+      <div class="modal-box modal-preset">
         <div class="modal-head">
           <div class="t" id="preset-modal-title">新建脚本</div>
           <button type="button" class="x" id="preset-modal-close" aria-label="关闭">✕</button>

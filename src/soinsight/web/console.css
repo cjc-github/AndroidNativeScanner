@@ -1192,6 +1192,16 @@ details.raw pre, #panel-raw pre {
   display: flex; flex-direction: column; overflow: hidden;
 }
 .modal-box.modal-small { width: min(96vw, 500px); }
+/* 脚本编辑弹窗：宽高固定，展开/折叠分析项、切换分析模式都不改变窗口大小 */
+.modal-box.modal-preset {
+  width: min(96vw, 560px); height: min(90vh, 780px);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.modal-box.modal-preset .modal-body { flex: 1; min-height: 0; overflow-y: auto; }
+/* 组合扫描模式下隐藏分析项区：用 visibility 占位而不是 display，高度不变 */
+.modal-box.modal-preset #preset-modal-caps-wrap[hidden] {
+  display: block; visibility: hidden;
+}
 /* 创建任务向导：宽高固定，切换步骤 / 勾选 / 展开分组都不再改变弹窗尺寸 */
 .modal-box.modal-wizard { width: min(96vw, 960px); height: min(88vh, 720px); max-height: 92vh; }
 .modal-box.modal-wizard .wizard-main { overscroll-behavior: contain; }
@@ -1625,6 +1635,12 @@ html[data-style="c"] button.primary:hover:not(:disabled) { background: var(--acc
 /* 展开态放宽高度上限（单项网格不再自限 340px），左缩进形成层级感 */
 #preset-modal-caps .cap-group.open > .children { max-height: none; padding: 6px 8px 9px 26px; }
 #preset-modal-caps .preset-caps-grid { grid-template-columns: 1fr; }
+/* 分析项行去掉卡片边框：只留复选框 + 文字，靠缩进表达层级 */
+#preset-modal-caps .preset-caps-grid label {
+  border: none; border-radius: 0; background: transparent;
+  padding: 7px 9px;
+}
+#preset-modal-caps .preset-caps-grid label:hover { background: var(--surface-2); }
 #preset-modal-caps label { justify-content: flex-start; gap: 8px; }
 #preset-modal-caps label > .pm-name {
   /* 名称紧随复选框左对齐；中英文混排时不换行，过长省略 */
