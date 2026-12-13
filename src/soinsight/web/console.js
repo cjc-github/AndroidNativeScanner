@@ -837,6 +837,14 @@ function onProjectDetailClick(e) {
     if (taskDetailNav && taskDetailNav.task) runTaskNow(taskDetailNav.task);
     return;
   }
+  // 任务配置面板的分析项树：点大类行折叠/展开（只读展示，无全选按钮）
+  var tcHead = e.target.closest ? e.target.closest("#preset-modal-caps, .task-config") && e.target.closest(".tc-tree .domain-head") : null;
+  if (tcHead) {
+    var tcGroup = tcHead.parentElement;
+    var open = tcGroup.classList.toggle("open");
+    tcGroup.setAttribute("aria-expanded", open ? "true" : "false");
+    return;
+  }
   var editCaps = e.target.closest ? e.target.closest("#taskdetail-edit-caps") : null;
   if (editCaps) {
     if (taskDetailNav && taskDetailNav.task) openTaskCapsEditor(taskDetailNav.task);
@@ -1151,12 +1159,12 @@ function renderTaskPage(task, runs) {
   var modeLabel = task.mode === "scan" ? "组合扫描（basic + advanced + security）"
     : task.mode === "single" ? "单能力：" + caps
     : "自选分析项 " + (task.capabilities || []).length + " 项" + (caps ? "：" + caps : "");
-  // 标题区：任务名 + 运行按钮；配置面板：所属项目/目标/分析项/描述
+  // 标题区：任务名 + 运行按钮；配置面板：所属项目/目标/描述/分析项（分组折叠树，只读）
   var head =
     '<div class="task-head">' +
       '<div class="th-main">' +
         '<h2 class="th-name">' + esc(task.name) + "</h2>" +
-        '<div class="th-meta">' + esc(task.project_name || "—") + " · " + esc(task.target_name || "—") + " · " + esc(modeLabel) + "</div>" +
+        '<div class="th-meta">' + esc(task.project_name || "—") + " · " + esc(task.target_name || "—") + "</div>" +
         (task.description ? '<div class="th-desc">' + esc(task.description) + "</div>" : "") +
       "</div>" +
       '<div class="th-actions">' +
@@ -1165,12 +1173,12 @@ function renderTaskPage(task, runs) {
       "</div>" +
     "</div>";
   var configPanel =
-    '<div class="panel" style="margin-bottom:16px">' +
-      '<div class="kv">' +
-        '<div class="k">所属项目</div><div class="v">' + esc(task.project_name || "—") + "</div>" +
-        '<div class="k">目标</div><div class="v">' + esc(task.target_name || "—") + "</div>" +
-        '<div class="k">分析项</div><div class="v">' + esc(modeLabel) + "</div>" +
-        '<div class="k">任务描述</div><div class="v">' + esc(task.description || "—") + "</div>" +
+    '<div class="task-config">' +
+      '<div class="tc-row"><span class="k">所属项目</span><span class="v">' + esc(task.project_name || "—") + "</span></div>" +
+      '<div class="tc-row"><span class="k">目标</span><span class="v">' + esc(task.target_name || "—") + "</span></div>" +
+      '<div class="tc-row"><span class="k">任务描述</span><span class="v">' + esc(task.description || "—") + "</span></div>" +
+      '<div class="tc-row tc-caps"><span class="k">分析项</span>' +
+        '<span class="v">' + renderTaskCapsSummary(task) + "</span>" +
       "</div>" +
     "</div>";
   // 实例表格（p-table 风格 + 分页）
@@ -1214,6 +1222,57 @@ function renderTaskPage(task, runs) {
       "</div>";
   }
   projectDetailEl.innerHTML = crumbs + head + configPanel + runTable;
+}
+
+/* 任务配置面板的分析项树（只读）：按大类分组折叠，展示名称/说明/能力 id。
+   默认收起；组合扫描任务显示一行说明即可。 */
+function renderTaskCapsSummary(task) {
+  if (task.mode === "scan") {
+    return '<span class="tc-scan-note">组合扫描：basic + advanced + security 全部已实现分析器</span>';
+  }
+  var chosen = task.capabilities || [];
+  if (!chosen.length) return "—";
+  var buckets = {};
+  chosen.forEach(function (id) {
+    var key = groupOf(id);
+    (buckets[key] = buckets[key] || []).push(id);
+  });
+  var html = '<div class="tc-tree">';
+  CAP_GROUPS.forEach(function (group) {
+    var items = buckets[group.key] || [];
+    if (!items.length) return;
+    html += '<section class="cap-group" data-tc-group="' + esc(group.key) + '">' +
+      '<div class="domain-head">' +
+        '<button type="button" class="tw" aria-label="展开或收起 ' + esc(group.name) + '">' + CAP_CHEV + "</button>" +
+        '<span class="g-name">' + esc(group.name) + "</span>" +
+        '<span class="g-count">' + items.length + " 项</span>" +
+      "</div>" +
+      '<div class="children tc-children">' + items.map(function (id) {
+        var meta = CATALOG_META[id] || {};
+        var local = CAP_META[id] || {};
+        return '<div class="tc-leaf" title="' + esc(local.desc || meta.desc || "") + '">' +
+          '<span class="tc-n">' + esc(meta.name || local.name || id) + "</span>" +
+          '<span class="tc-b">' + esc(local.brief || "") + "</span>" +
+          '<span class="tc-id">' + esc(id) + "</span>" +
+        "</div>";
+      }).join("") + "</div>" +
+    "</section>";
+  });
+  var others = buckets["other"] || [];
+  if (others.length) {
+    html += '<section class="cap-group" data-tc-group="other">' +
+      '<div class="domain-head">' +
+        '<button type="button" class="tw" aria-label="展开或收起其他">' + CAP_CHEV + "</button>" +
+        '<span class="g-name">其他</span>' +
+        '<span class="g-count">' + others.length + " 项</span>" +
+      "</div>" +
+      '<div class="children tc-children">' + others.map(function (id) {
+        return '<div class="tc-leaf"><span class="tc-n">' + esc(id) + "</span></div>";
+      }).join("") + "</div>" +
+    "</section>";
+  }
+  html += "</div>";
+  return html;
 }
 
 /* 任务页「运行」：异步启动，立即显示"运行中"实例行，轮询直到结束 */
