@@ -1,10 +1,30 @@
 """Unit tests for the target resolver's multi-target expansion."""
 
+import sys
 from pathlib import Path
 
 import pytest
 
 from soinsight.application.target_resolver import TargetResolutionError, TargetResolver
+
+
+def _symlink_available() -> bool:
+    """Windows 无开发者模式 / 管理员权限时 symlink 创建会抛 WinError 1314，跳过而非失败。"""
+    if not sys.platform.startswith("win"):
+        return True
+    try:
+        probe = Path(__file__).parent / ".symlink-probe"
+        probe.unlink(missing_ok=True)
+        probe.symlink_to(__file__)
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+requires_symlink = pytest.mark.skipif(
+    not _symlink_available(), reason="symlink creation is not permitted on this platform"
+)
 
 
 def _write(path: Path, blob: bytes = b"payload") -> Path:
@@ -59,6 +79,7 @@ def test_exclude_filter_drops_matching_files(tmp_path):
     assert [item.name for item in targets] == ["lib.so"]
 
 
+@requires_symlink
 def test_duplicate_files_are_reported_once(tmp_path):
     first = _write(tmp_path / "lib.so")
     alias = tmp_path / "alias.so"
@@ -80,6 +101,7 @@ def test_version_control_and_cache_directories_are_skipped(tmp_path):
     assert [item.name for item in targets] == ["real.so"]
 
 
+@requires_symlink
 def test_a_symlink_out_of_the_tree_is_not_followed(tmp_path):
     outside = tmp_path / "outside.so"
     outside.write_bytes(b"outside")
@@ -93,6 +115,7 @@ def test_a_symlink_out_of_the_tree_is_not_followed(tmp_path):
     assert [item.name for item in targets] == ["real.so"]
 
 
+@requires_symlink
 def test_a_tree_of_only_external_symlinks_selects_nothing(tmp_path):
     outside = tmp_path / "outside.so"
     outside.write_bytes(b"outside")

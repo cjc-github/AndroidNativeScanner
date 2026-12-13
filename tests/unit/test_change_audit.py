@@ -26,10 +26,13 @@ def check(condition, message):
 
 
 def run(*argv):
+    """Run a CLI command; decode UTF-8 output (Windows console may be GBK)."""
     return subprocess.run(
         [sys.executable, *argv],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         cwd=REPO,
     )
 

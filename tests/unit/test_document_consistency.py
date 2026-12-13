@@ -62,7 +62,11 @@ def _test_counts() -> tuple[int, int]:
         encoding="utf-8",
         errors="replace",
         cwd=REPO,
-        env={**os.environ, "PYTHONPATH": "src"},
+        # 在既有 PYTHONPATH（如独立 pytest 工具目录）上追加 src，
+        # 而非整体替换：替换会让子进程找不到 pytest（total=0）。
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(
+            filter(None, [os.environ.get("PYTHONPATH"), "src"])
+        )},
     )
     output = completed.stdout
 
