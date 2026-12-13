@@ -542,8 +542,8 @@ def _delete_task_run(run_id: int) -> bool:
         return cursor.rowcount > 0
 
 
-def _task_dict(row) -> dict:
-    return {
+def _task_dict(row, extra: dict | None = None) -> dict:
+    task = {
         "id": row["id"],
         "project_id": row["project_id"],
         "project_name": row["project_name"] if "project_name" in row.keys() else None,
@@ -565,6 +565,9 @@ def _task_dict(row) -> dict:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+    if extra:
+        task.update(extra)
+    return task
 
 
 def _run_dict(row) -> dict:
@@ -856,7 +859,9 @@ def _finish_task_run(run_id: int, data: dict) -> None:
 
 def _list_tasks(project_id: int | None = None) -> list[dict]:
     sql = """
-        SELECT t.*, p.name AS project_name FROM tasks t
+        SELECT t.*, p.name AS project_name,
+            (SELECT COUNT(*) FROM task_runs r WHERE r.task_id = t.id) AS run_count
+        FROM tasks t
         LEFT JOIN projects p ON p.id = t.project_id
     """
     params: tuple = ()
@@ -866,7 +871,7 @@ def _list_tasks(project_id: int | None = None) -> list[dict]:
     sql += " ORDER BY t.created_at DESC, t.id DESC"
     with _db_conn() as conn:
         rows = conn.execute(sql, params).fetchall()
-        return [_task_dict(row) for row in rows]
+        return [_task_dict(row, extra={"run_count": row["run_count"]}) for row in rows]
 
 
 def _get_task(task_id: int) -> dict | None:

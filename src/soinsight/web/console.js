@@ -1046,6 +1046,7 @@ function requestDeleteTask(t) {
         if (!data || !data.ok) throw new Error((data && data.error) || "删除任务失败");
         showSuccess("任务「" + t.name + "」已删除");
         if (state.taskPage > 1) state.taskPage--;
+        if (state.historyPage > 1 && state.tasks.length - 1 <= (state.historyPage - 1) * PAGE_SIZE) state.historyPage--;
         return loadTasks();
       })
       .catch(function (err) { showError(err && err.message ? err.message : String(err)); });
@@ -3091,7 +3092,7 @@ function renderOverview() {
   overviewRecent.innerHTML = recent.map(taskItemHtml).join("");
 }
 
-/* ================= 任务列表（SQLite 持久化） ================= */
+/* ================= 任务列表（SQLite 持久化）：表格 + 分页 ================= */
 
 function renderHistory() {
   if (!state.tasks.length) {
@@ -3103,21 +3104,56 @@ function renderHistory() {
       "</div>";
     return;
   }
-  historyList.innerHTML = state.tasks.map(taskItemHtml).join("");
+  state.historyPage = clampPage(state.historyPage || 1, state.tasks.length);
+  var page = state.historyPage;
+  var start = (page - 1) * PAGE_SIZE;
+  var rows = state.tasks.slice(start, start + PAGE_SIZE);
+  var body = rows.map(function (t) {
+    var stamp = fmtTime(new Date(t.created_at * 1000).toISOString());
+    var runCount = typeof t.run_count === "number" ? t.run_count : null;
+    var statusChip = t.status === "running"
+      ? '<span class="chip info">运行中</span>'
+      : '<span class="chip ' + (t.status === "success" ? "ok" : "fail") + '">' +
+        esc(t.status === "success" ? "成功" : "失败") + "</span>";
+    return "<tr>" +
+      '<td><button type="button" class="name-link" data-history-open="' + esc(t.id) + '" title="' + esc(t.name) + '">' + esc(t.name) + "</button>" +
+        '<div class="cell-sub">' + esc(t.target_name || "—") + "</div></td>" +
+      '<td>' + esc(t.project_name || "—") + "</td>" +
+      '<td class="c-time">' + esc(stamp) + "</td>" +
+      '<td>' + (runCount === null ? "—" : esc(runCount)) + "</td>" +
+      '<td class="c-status">' + statusChip + "</td>" +
+      '<td class="c-actions"><div class="row-actions">' +
+        '<button type="button" class="small" data-history-view="' + esc(t.id) + '">查看</button>' +
+        '<button type="button" class="small danger-btn" data-history-del="' + esc(t.id) + '">删除</button>' +
+      "</div></td>" +
+    "</tr>";
+  }).join("");
+  historyList.innerHTML =
+    '<div class="p-table-wrap"><table class="p-table"><thead><tr>' +
+      '<th>任务名称</th><th>所属项目</th><th>开始时间</th><th>实例数</th><th>执行状态</th><th style="text-align:right">操作</th>' +
+    "</tr></thead><tbody>" + body + "</tbody></table></div>" +
+    pagerHtml(page, state.tasks.length, "个任务");
 }
 
-/* 任务列表事件：查看（从数据库回放结果）与删除 */
+/* 任务列表事件：点任务名/查看 → 任务详情页；删除走确认框 */
 function onHistoryClick(e) {
   if (e.target.closest && e.target.closest("[data-goto-projects]")) { switchView("config"); return; }
-  var item = e.target.closest ? e.target.closest(".history-item") : null;
-  if (!item) return;
-  var act = e.target.dataset ? e.target.dataset.hact : "";
-  var taskId = Number(item.dataset.tid);
-  if (act === "view") openTask(taskId);
-  else if (act === "delete") {
-    var t = state.tasks.filter(function (x) { return x.id === taskId; })[0];
-    if (t) requestDeleteTask(t);
+  var openBtn = e.target.closest ? e.target.closest("[data-history-open]") : null;
+  var viewBtn = e.target.closest ? e.target.closest("[data-history-view]") : null;
+  var delBtn = e.target.closest ? e.target.closest("[data-history-del]") : null;
+  if (openBtn || viewBtn) {
+    var taskId = Number((openBtn || viewBtn).getAttribute(openBtn ? "data-history-open" : "data-history-view"));
+    openTask(taskId);
+    return;
   }
+  if (delBtn) {
+    var delId = Number(delBtn.getAttribute("data-history-del"));
+    var t = state.tasks.filter(function (x) { return x.id === delId; })[0];
+    if (t) requestDeleteTask(t);
+    return;
+  }
+  var nextPage = pagerClick(e, state.historyPage || 1, state.tasks.length);
+  if (nextPage !== null) { state.historyPage = nextPage; renderHistory(); }
 }
 
 /* ================= 结果渲染 ================= */
