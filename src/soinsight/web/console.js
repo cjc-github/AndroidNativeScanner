@@ -657,10 +657,8 @@ function openProjectDetail(projectId) {
 
 function renderProjectDetail() {
   if (!projectDetailEl) return;
+  // 三级页面态（任务详情/实例详情）：不依赖 currentProject，任务管理页也能直达
   var p = state.currentProject;
-  if (!p) { switchView("config"); return; }
-  // 三级页面态：null=项目列表（任务+横幅）；{task}=任务详情页；{task,run}=实例详情页
-  // （骨架阶段 projectSubPage 只有 taskId，task 尚未取回，先渲染加载中）
   if (state.projectSubPage) {
     var sub = state.projectSubPage;
     if (sub.run && sub.task) { renderRunPage(sub.task, sub.run); return; }
@@ -676,6 +674,7 @@ function renderProjectDetail() {
       '<div class="panel"><p class="hint">正在加载任务详情…</p></div>';
     return;
   }
+  if (!p) { switchView("config"); return; }
   var tasks = projectTasks(p.id);
   state.taskPage = clampPage(state.taskPage, tasks.length);
   var page = state.taskPage;
@@ -1118,12 +1117,16 @@ function closeTaskDetail() {
 function openTaskDetail(taskId) {
   taskDetailTaskId = taskId;
   state.projectSubPage = { taskId: taskId };
+  switchView("project");          // 从任务管理直达时也要切到项目视图
   renderProjectDetail();          // 先切到任务详情页骨架
   apiFetch("/api/tasks/" + taskId, { cache: "no-store" })
     .then(readJson)
     .then(function (data) {
       var task = data && data.task;
       if (!task) throw new Error((data && data.error) || "任务不存在");
+      // 从任务管理直达时补齐项目上下文：面包屑「项目管理」与后续返回都靠它
+      state.currentProjectId = task.project_id;
+      state.currentProject = (state.projects.filter(function (p) { return p.id === task.project_id; })[0]) || null;
       state.projectSubPage = { taskId: taskId, task: task };
       return apiFetch("/api/tasks/" + taskId + "/runs", { cache: "no-store" })
         .then(readJson)
