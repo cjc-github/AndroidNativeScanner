@@ -1468,15 +1468,20 @@ details.raw pre, #panel-raw pre {
 .metric .n { font-size: 21px; font-weight: 750; color: var(--accent-strong); font-family: var(--mono); }
 .metric .l { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
-/* 页脚为左侧固定导航让出位置，否则文字会压在导航列下 */
+/* 页脚固定在视口底部：无论页面内容多短，版权说明始终贴着屏幕最下沿。
+   为左侧固定导航让出位置，否则文字会压在导航列下 */
 footer {
-  border-top: 1px solid var(--border); padding: 18px 22px; text-align: center;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  border-top: 1px solid var(--border); padding: 10px 22px; text-align: center;
   color: var(--muted); font-size: 12px;
   margin-left: 96px;
+  background: var(--bg);
 }
 @media (max-width: 860px) {
   footer { margin-left: 0; }
 }
+/* 页脚固定后要给页面内容底部留出等高空隙，避免最后一段文字被页脚盖住 */
+.stage { padding-bottom: 70px; }
 
 /* ---------- 实心 accent 按钮：hover 时文字必须保持 on-accent ----------
    全局规则 button:hover / .pager button:hover 会把文字染成 --accent-strong，
