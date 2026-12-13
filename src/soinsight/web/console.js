@@ -38,14 +38,6 @@ function fmtTime(iso) {
     " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
 }
 
-/* 由开始时刻与耗时推出结束时刻；startedAt 缺失时返回 "—" */
-function endTimeFrom(startIso, durationMs) {
-  if (!startIso) return "—";
-  var start = new Date(startIso);
-  if (isNaN(start.getTime()) || typeof durationMs !== "number") return "—";
-  return fmtTime(new Date(start.getTime() + durationMs).toISOString());
-}
-
 /* 超过这个长度的值只渲染摘要 + 折叠全文。
    basic.disasm / cfg / dataflow 这类分析器的函数体数据被 JSON.stringify 后
    可达 40 万字符，整行铺开会把页面撑到 20 万像素高，滚动和切 tab 都会卡。 */
@@ -1113,11 +1105,6 @@ function openTask(taskId) {
 
 var taskDetailTaskId = null;
 
-function closeTaskDetail() {
-  taskDetailTaskId = null;
-  state.projectSubPage = null;
-}
-
 function openTaskDetail(taskId) {
   taskDetailTaskId = taskId;
   state.projectSubPage = { taskId: taskId };
@@ -1372,33 +1359,6 @@ function renderRunPage(task, run) {
       '<p class="hint">点击「回放完整结果」切换到分析结果视图，可查看该实例的全部分析器明细。</p>' +
     "</div>";
 }
-
-/* 实例列表 HTML（任务详情页用），点击行进入实例详情页 */
-function renderRunList(runs) {
-  if (!runs.length) return '<p class="hint">这个任务还没有运行记录。</p>';
-  return '<div class="run-list">' + runs.map(function (r) {
-    var stamp = fmtTime(new Date(r.created_at * 1000).toISOString());
-    var caps2 = r.mode === "scan" ? "组合扫描"
-      : (r.capabilities || []).length + " 项";
-    return '<div class="run-item" data-run-open="' + esc(r.id) + '" style="cursor:pointer">' +
-      '<span class="ri-seq">实例 ' + esc(r.seq) + "</span>" +
-      '<div class="ri-main">' +
-        '<div class="ri-meta">' + esc(stamp) + " · " + esc(r.target_name || "—") +
-          " · " + esc(caps2) + " · " + esc(r.analyzer_count) + " 个分析器 · " +
-          esc(r.finding_count) + " 项发现" +
-          (typeof r.duration_ms === "number" ? " · " + esc((r.duration_ms / 1000).toFixed(1)) + " s" : "") +
-        "</div>" +
-      "</div>" +
-      '<span class="chip ' + (r.status === "success" ? "ok" : "fail") + '">' +
-        esc(r.status === "success" ? "成功" : "失败") + "</span>" +
-      '<div class="ri-acts">' +
-        '<button type="button" class="small" data-run-view="' + esc(r.id) + '">查看结果</button>' +
-        '<button type="button" class="small danger-btn" data-run-del="' + esc(r.id) + '">删除</button>' +
-      "</div>" +
-    "</div>";
-  }).join("") + "</div>";
-}
-
 
 /* 打开分析项编辑器：复用脚本管理弹窗的能力勾选网格，但保存目标是任务 */
 function openTaskCapsEditor(task) {

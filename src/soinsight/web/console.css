@@ -415,18 +415,6 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   font-size: 12.5px; color: var(--muted); font-family: var(--mono);
 }
 
-/* ---------- history ---------- */
-.history-item {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-  padding: 11px 13px; border: 1px solid var(--border); border-radius: 9px;
-  margin-bottom: 8px; background: var(--surface-2);
-}
-.history-item:hover { border-color: var(--accent-border); }
-.history-item .h-main { flex: 1; min-width: 0; }
-.history-item .h-name { font-family: var(--mono); font-size: 13px; font-weight: 600; word-break: break-all; }
-.history-item .h-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.history-item .h-acts { display: flex; gap: 6px; flex: none; }
-
 .chip.sev-critical { background: var(--sev-critical-bg); color: var(--sev-critical); border-color: var(--sev-critical-border); }
 .chip.sev-high { background: var(--sev-high-bg); color: var(--sev-high); border-color: var(--sev-high-border); }
 .chip.sev-medium { background: var(--sev-medium-bg); color: var(--sev-medium); border-color: var(--sev-medium-border); }
@@ -1438,24 +1426,6 @@ details.raw pre, #panel-raw pre {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
-.ov-project-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-@media (max-width: 900px) { .ov-project-list { grid-template-columns: 1fr; } }
-.ov-project {
-  display: flex; justify-content: space-between; gap: 12px; cursor: pointer;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px;
-  background: var(--surface-2); transition: border-color .12s, background .12s;
-}
-.ov-project:hover { border-color: var(--border-strong); background: var(--surface); }
-.op-main { min-width: 0; }
-.op-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-stale {
-  margin-left: 6px; padding: 0 6px; border: 1px solid var(--warn-border); border-radius: 999px;
-  background: var(--warn-bg); color: var(--warn); font-size: 10.5px; font-weight: 500;
-}
-.op-meta { margin-top: 2px; color: var(--muted); font-size: 11.5px; }
-.op-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
-.op-time { color: var(--muted); font-size: 11px; white-space: nowrap; }
-
 /* 总览表格（项目最近扫描 / 最近任务）：时间范围工具栏 */
 .ov-toolbar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .ov-toolbar .ov-range {
@@ -1465,6 +1435,10 @@ details.raw pre, #panel-raw pre {
 }
 .ov-toolbar .ov-range:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
 /* 表格内的"超过 7 天"徽标（原 .op-stale 在表格 td 里需要行内摆放） */
+.op-stale {
+  margin-left: 6px; padding: 0 6px; border: 1px solid var(--warn-border); border-radius: 999px;
+  background: var(--warn-bg); color: var(--warn); font-size: 10.5px; font-weight: 500;
+}
 td .op-stale { margin-left: 6px; }
 
 /* ---------- metrics / about（总览页使用） ---------- */
