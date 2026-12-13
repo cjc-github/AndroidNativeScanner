@@ -599,7 +599,7 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
 /* 面板顶部的一句话说明：这个分析做什么、能拿到什么 */
 .panel-desc {
   margin: -4px 0 14px; font-size: 12.8px; line-height: 1.7;
-  color: var(--muted); max-width: 92ch;
+  color: var(--muted);
 }
 .raw-actions { display: flex; gap: 8px; margin-bottom: 10px; }
 .result-meta {
