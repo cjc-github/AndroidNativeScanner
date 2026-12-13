@@ -841,6 +841,7 @@ def test_missing_decoder_warns_and_keeps_string_facts(tmp_path, monkeypatch):
     assert "XREF_DECODER_UNAVAILABLE" in codes
 
 
+@requires_capstone
 def test_format_text_reports_the_summary(tmp_path):
     path = _write_image(
         tmp_path / "sample.so",

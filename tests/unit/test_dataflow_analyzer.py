@@ -257,6 +257,7 @@ def test_analyzer_warns_when_the_decoder_is_missing(tmp_path, monkeypatch):
     assert result.data["use_count"] == 0
 
 
+@requires_capstone
 def test_analyzer_warns_without_code_regions(tmp_path):
     sample = _write(
         tmp_path, build_elf64_with_symbols(SAMPLE_SYMBOLS, text_bytes=b"")
@@ -278,6 +279,7 @@ def test_analyzer_rejects_non_elf(tmp_path):
     assert result.diagnostics[0].code == "INVALID_ELF"
 
 
+@requires_capstone
 def test_analyzer_truncates_the_function_list(tmp_path):
     sample = _write(
         tmp_path, build_elf64_with_symbols(SAMPLE_SYMBOLS, text_bytes=X86_FLOW)
@@ -292,6 +294,7 @@ def test_analyzer_truncates_the_function_list(tmp_path):
     assert "DATAFLOW_TRUNCATED" in codes
 
 
+@requires_capstone
 def test_analyzer_clamps_invalid_option_values(tmp_path):
     sample = _write(
         tmp_path, build_elf64_with_symbols(SAMPLE_SYMBOLS, text_bytes=X86_FLOW)

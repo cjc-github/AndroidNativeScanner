@@ -136,6 +136,7 @@ def test_analyzer_prefers_symbol_bounds_over_prologue_scan(tmp_path):
     assert by_name["_ZN3foo3barEi"]["address"] == "0x1080"
 
 
+@requires_capstone
 def test_analyzer_scans_prologues_for_symbol_less_gaps(tmp_path):
     # A stripped image: the prologue scan must fill the gaps between symbols.
     sample = tmp_path / "stripped.so"
@@ -244,6 +245,7 @@ def test_analyzer_rejects_non_elf(tmp_path):
     assert result.diagnostics[0].code == "INVALID_ELF"
 
 
+@requires_capstone
 def test_analyzer_truncates_functions_and_instructions(tmp_path):
     sample = tmp_path / "libsample.so"
     sample.write_bytes(
@@ -266,6 +268,7 @@ def test_analyzer_truncates_functions_and_instructions(tmp_path):
     assert instruction_limited["truncated"] is True
 
 
+@requires_capstone
 def test_analyzer_clamps_invalid_option_values(tmp_path):
     sample = tmp_path / "libsample.so"
     sample.write_bytes(
