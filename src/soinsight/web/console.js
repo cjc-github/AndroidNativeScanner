@@ -394,6 +394,7 @@ var summaryFindingBody = $("summary-finding-body");
 var summaryFindingPager = $("summary-finding-pager");
 var summaryFindingTotal = $("summary-finding-total");
 var summaryDiagBody = $("summary-diag-body");
+var summaryDiagPager = $("summary-diag-pager");
 var summaryDiagTotal = $("summary-diag-total");
 var rawInfo = $("raw-info");
 var sidenav = $("sidenav");
@@ -1816,6 +1817,8 @@ function bindEvents() {
   $("download-findings").addEventListener("click", exportFindingsCsv);
   // 发现项分页：容器上做事件委托，翻页不重新请求
   if (summaryFindingPager) summaryFindingPager.addEventListener("click", onFindingsClick);
+  // 诊断信息分页：与发现项同一套委托模式
+  if (summaryDiagPager) summaryDiagPager.addEventListener("click", onDiagClick);
   pathInput.addEventListener("change", savePrefs);
 
   document.addEventListener("input", function (e) {
@@ -3604,9 +3607,12 @@ function clearResults() {
   if (summaryFindingPager) summaryFindingPager.innerHTML = "";
   if (summaryFindingTotal) summaryFindingTotal.textContent = "0";
   if (summaryDiagBody) summaryDiagBody.innerHTML = "";
+  if (summaryDiagPager) summaryDiagPager.innerHTML = "";
   if (summaryDiagTotal) summaryDiagTotal.textContent = "0";
   findingState.list = [];
   findingState.page = 1;
+  diagState.list = [];
+  diagState.page = 1;
   rawInfo.innerHTML = "";
   batchBody.innerHTML = "";
   batchBody.hidden = true;
@@ -4081,35 +4087,176 @@ function onFindingsClick(e) {
   }
 }
 
+/* 诊断中文说明：后端 message 多为英文，概览表格与分析器面板统一在此本地化；
+   未收录的诊断码回退显示后端原文（部分后端消息本身就是中文）。 */
+var DIAG_CN = {
+  /* 截断类：文件超出扫描字节上限 */
+  STRINGS_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  ALGORITHM_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  COMPILER_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  CONSTANTS_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  FORMAT_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  LIBRARY_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  OBFUSCATION_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  PROTOCOL_INPUT_TRUNCATED: "文件超出扫描字节上限，超出部分未被扫描。",
+  /* 截断类：输出列表达到选项上限 */
+  STRINGS_TRUNCATED: "字符串列表已截断到选项上限，计数按完整扫描结果统计。",
+  CALLGRAPH_TRUNCATED: "调用图在函数数 / 边数上限处截断。",
+  CFG_TRUNCATED: "函数列表已截断到选项上限。",
+  DATAFLOW_TRUNCATED: "函数列表已截断到选项上限。",
+  DISASM_TRUNCATED: "指令列表已截断到选项上限。",
+  XREF_STRINGS_TRUNCATED: "字符串表已截断到选项上限。",
+  XREF_TRUNCATED: "交叉引用列表已截断到选项上限。",
+  RELOCATIONS_TRUNCATED: "重定位条目列表已截断到选项上限，计数按完整镜像统计。",
+  SYMBOL_VERSIONS_TRUNCATED: "带版本符号列表已截断，计数按完整镜像统计。",
+  SYMBOLS_TRUNCATED: "导出函数列表已截断到选项上限。",
+  CPP_TRUNCATED: "C++ 分析输出已截断到选项上限。",
+  /* 解码器缺失（capstone 未安装 / 架构不支持） */
+  CALLGRAPH_NO_DECODER: "Capstone 未安装，调用点无法解析到函数（pip install capstone 可启用）。",
+  CFG_NO_DECODER: "Capstone 未安装，控制流无法恢复（pip install capstone 可启用）。",
+  DATAFLOW_NO_DECODER: "Capstone 未安装，数据流无法恢复（pip install capstone 可启用）。",
+  DISASM_DECODER_UNAVAILABLE: "Capstone 未安装，指令未反汇编（pip install capstone 可启用）。",
+  XREF_DECODER_UNAVAILABLE: "Capstone 未安装，交叉引用未解析（pip install capstone 可启用）。",
+  DISASM_UNSUPPORTED_ARCH: "该架构没有对应的指令解码器，仅给出符号边界。",
+  XREF_UNSUPPORTED_ARCH: "该架构没有对应的引用解析器，交叉引用未解析。",
+  /* 无可分析区域 */
+  CALLGRAPH_NO_CODE_REGIONS: "没有带地址的可执行段，无法构建调用图。",
+  CFG_NO_CODE_REGIONS: "没有带地址的可执行段，无法构建控制流图。",
+  DATAFLOW_NO_CODE_REGIONS: "没有带地址的可执行段，无法分析数据流。",
+  DISASM_NO_CODE_REGIONS: "没有带地址的可执行段，已跳过反汇编。",
+  XREF_NO_CODE_REGIONS: "没有带地址的可执行段，已跳过交叉引用分析。",
+  /* 符号 / 动态链接 */
+  NO_DYNAMIC_SECTION: "没有动态段，该镜像不是动态链接的共享对象。",
+  NO_SYMBOL_TABLE: "没有动态符号表或常规符号表。",
+  SYMBOLS_STRIPPED: "常规符号表缺失，危险 API 仅通过动态符号表识别。",
+  /* 输入 / 计划 / 运行时 */
+  INVALID_ELF: "输入不是有效的 ELF 镜像。",
+  INVALID_TARGET: "目标路径无效或文件不存在。",
+  NO_ANALYZERS_SELECTED: "没有注册或选中任何分析器，框架未执行分析工作。",
+  ANALYSIS_PLAN_ERROR: "分析计划生成失败，请检查目标与分析器配置。",
+  ANALYZER_TIMEOUT: "分析器超出时间预算，已被中止。",
+  ANALYZER_EXCEPTION: "分析器在运行中抛出异常。",
+  DEPENDENCY_FAILED: "所需的上游分析器未成功完成。",
+  RULE_EXCEPTION: "字符串规则执行时抛出异常，已被跳过。",
+  /* 基线 / 质量门 */
+  BASELINE_UNREADABLE: "基线文件不可读或格式不正确。",
+  BASELINE_APPLIED: "部分发现项已按基线抑制。",
+  BASELINE_WRITTEN: "发现项指纹已写入基线文件。",
+  GATE_THRESHOLD_INVALID: "质量门阈值配置无效。",
+  GATE_PASSED: "没有被抑制的发现项达到质量门阈值，检查通过。",
+  GATE_FAILED: "发现项达到或超过质量门阈值，检查未通过。",
+  /* 对比 / JNI / 模糊测试 */
+  DIFF_TARGETS_MISSING: "binary-diff 需要两个目标：请提供 old 与 new 两个镜像。",
+  DIFF_INVALID_ELF: "指定的对比文件不是有效的 ELF 镜像。",
+  JNI_NO_DYNAMIC_REGISTRATION: "未发现 JNI 动态注册入口。",
+  JNI_STRIPPED_FUNCTIONS: "被注册的函数缺少符号名（strip 过的镜像只能给出地址）。",
+  FUZZ_NO_ENTRYPOINTS: "没有导出函数通过筛选，模糊测试没有可驱动的入口。",
+  /* 动态执行 */
+  DYNAMIC_DRY_RUN: "已生成沙箱执行计划但未启动进程：真实采集器尚未接入。",
+  DYNAMIC_COLLECTOR_UNAVAILABLE: "无法构造采集器计划。",
+  DYNAMIC_EXECUTION_NOT_AUTHORIZED: "动态执行未获授权，采集被跳过。",
+  DYNAMIC_SANDBOX_UNAVAILABLE: "没有可用的沙箱隔离原语，拒绝在宿主上执行不可信代码。",
+  /* 其他 */
+  DWARF_UNREADABLE: "调试信息（DWARF）无法解析。",
+  HARNESS_NO_TARGET: "动态 harness 没有可用的目标。",
+  HARNESS_UNSUPPORTED_ENGINE: "指定的执行引擎不受支持。",
+  HARNESS_TEMPLATE_INCOMPLETE: "部分参数无法自动满足，生成的是模板，需人工补全后才能编译运行。",
+  OBFUSCATION_FLATTENING_UNAVAILABLE: "未提供 basic.cfg 的控制流图，无法判定控制流平坦化；启用 basic.cfg 后可得到该结论。",
+  SEED_TARGET_UNREADABLE: "目标文件不可读，无法生成通用种子。",
+  SEED_PUBLISH_FAILED: "种子写入失败。",
+  REPORT_FORMAT_FAILED: "报告生成失败。",
+  REPORT_PUBLISH_FAILED: "报告归档失败。",
+};
+
+function diagCnMessage(d) {
+  return DIAG_CN[d.code] || d.message || "";
+}
+
 /* 单个分析器面板内的诊断条目（概览页的诊断另用表格呈现） */
 function renderDiagnostic(d) {
   return '<div class="diag ' + esc(d.level) + '"><span class="code">' + esc(d.code) + "</span>" +
-    "<span>" + esc(d.message) + "</span>" +
+    "<span>" + esc(diagCnMessage(d)) + "</span>" +
     (d.analyzer_id
       ? '<span style="color:var(--muted);font-family:var(--mono);font-size:11.5px">' + esc(d.analyzer_id) + "</span>"
       : "") +
     "</div>";
 }
 
-/* 诊断信息：概览页用表格呈现 */
+/* 诊断信息：概览页用表格呈现，带全局序号与分页（每页 10 行）。 */
+var DIAG_PAGE_SIZE = 10;
+var diagState = { list: [], page: 1 };
+
+function diagPages(total) {
+  return Math.max(1, Math.ceil(total / DIAG_PAGE_SIZE));
+}
+
+function diagPagerHtml(page) {
+  var total = diagState.list.length;
+  var pages = diagPages(total);
+  return '<div class="pager"><span class="pg-info">共 ' + esc(total) +
+    " 条诊断 · 第 " + page + " / " + pages + " 页</span><span class=\"pg-pages\">" +
+    '<button type="button" data-dpg="prev"' + (page <= 1 ? " disabled" : "") + ">‹ 上一页</button>" +
+    pageButtonsHtml(page, pages, "data-dpg") +
+    '<button type="button" data-dpg="next"' + (page >= pages ? " disabled" : "") + ">下一页 ›</button>" +
+    "</span></div>";
+}
+
+function diagRowHtml(d, idx) {
+  var cls = { error: "fail", warning: "warn", info: "info" }[d.level] || "info";
+  var lvlText = { error: "错误", warning: "警告", info: "提示" }[d.level] || d.level || "提示";
+  return "<tr>" +
+    '<td class="num">' + idx + "</td>" +
+    '<td><span class="chip ' + cls + '">' + esc(lvlText) + "</span></td>" +
+    '<td class="id">' + esc(d.code || "—") + "</td>" +
+    '<td class="mono">' + esc(d.analyzer_id || "—") + "</td>" +
+    '<td class="desc">' + esc(diagCnMessage(d)) + "</td>" +
+  "</tr>";
+}
+
+/* 只重绘表格与分页条（首次渲染与翻页共用） */
+function renderDiagnosticsPage() {
+  var all = diagState.list;
+  var pages = diagPages(all.length);
+  var page = Math.min(Math.max(1, diagState.page), pages);
+  diagState.page = page;
+  var start = (page - 1) * DIAG_PAGE_SIZE;
+  var rows = all.slice(start, start + DIAG_PAGE_SIZE);
+  if (summaryDiagBody) {
+    summaryDiagBody.innerHTML = rows.length
+      ? rows.map(function (d, i) { return diagRowHtml(d, start + i + 1); }).join("")
+      : '<tr><td colspan="5" class="sum-empty">本次任务没有诊断信息。</td></tr>';
+  }
+  if (summaryDiagPager) summaryDiagPager.innerHTML = diagPagerHtml(page);
+}
+
 function renderDiagnostics(diags) {
-  if (summaryDiagTotal) summaryDiagTotal.textContent = diags.length;
-  if (!diags.length) {
+  diagState.list = (diags || []).slice();
+  diagState.page = 1;
+  if (summaryDiagTotal) summaryDiagTotal.textContent = diagState.list.length;
+  if (!diagState.list.length) {
     if (summaryDiagBody) summaryDiagBody.innerHTML =
-      '<tr><td colspan="4" class="sum-empty">本次任务没有诊断信息。</td></tr>';
+      '<tr><td colspan="5" class="sum-empty">本次任务没有诊断信息。</td></tr>';
+    if (summaryDiagPager) summaryDiagPager.innerHTML = "";
     return;
   }
-  var lvlMap = { error: "fail", warning: "warn", info: "info" };
-  var lvlText = { error: "错误", warning: "警告", info: "提示" };
-  if (summaryDiagBody) summaryDiagBody.innerHTML = diags.map(function (d) {
-    var cls = lvlMap[d.level] || "info";
-    return "<tr>" +
-      '<td><span class="chip ' + cls + '">' + esc(lvlText[d.level] || d.level || "提示") + "</span></td>" +
-      '<td class="id">' + esc(d.code || "—") + "</td>" +
-      '<td class="mono">' + esc(d.analyzer_id || "—") + "</td>" +
-      '<td class="desc">' + esc(d.message || "") + "</td>" +
-    "</tr>";
-  }).join("");
+  renderDiagnosticsPage();
+}
+
+/* 诊断分页点击（事件委托到分页容器上，翻页只换列表内容） */
+function onDiagClick(e) {
+  var btn = e.target.closest ? e.target.closest("[data-dpg]") : null;
+  if (!btn || btn.disabled) return;
+  var v = btn.getAttribute("data-dpg");
+  var pages = diagPages(diagState.list.length);
+  var page = diagState.page;
+  if (v === "prev") page -= 1;
+  else if (v === "next") page += 1;
+  else page = Number(v) || page;
+  page = Math.min(Math.max(1, page), pages);
+  if (page !== diagState.page) {
+    diagState.page = page;
+    renderDiagnosticsPage();
+  }
 }
 
 /* ---- 符号表交互 ---- */
