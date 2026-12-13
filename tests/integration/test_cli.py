@@ -1246,11 +1246,14 @@ def test_cli_dynamic_trace_plans_when_authorized(tmp_path, monkeypatch):
     target.write_bytes(build_elf64_with_symbols(SAMPLE_SYMBOLS))
     config = tmp_path / "config.yaml"
     config.write_text(
-        "name: dyn\nschema_version: 1\n"
-        f"dynamic_execution:\n  authorized: true\n"
-        f"  allow_targets: [\"{target.resolve()}\"]\n",
-        encoding="utf-8",
-    )
+            "name: dyn\nschema_version: 1\n"
+            f"dynamic_execution:\n  authorized: true\n"
+            # as_posix() keeps the YAML scalar free of backslashes: a
+            # Windows path inside double quotes would otherwise be parsed as
+            # escape sequences (\\U, \\T, ...) and the config would not load.
+            f"  allow_targets: [\"{target.resolve().as_posix()}\"]\n",
+            encoding="utf-8",
+        )
     monkeypatch.setattr(
         "soinsight.infrastructure.dynamic.collector.detect_sandbox",
         lambda: __import__(
