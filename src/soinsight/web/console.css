@@ -365,26 +365,12 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   transition: transform .15s;
 }
 .result-group[open] > summary::before { transform: rotate(90deg); }
-.result-group .rgg-check { display: inline-flex; align-items: center; }
-.result-group .rgg-check input {
-  width: 13px; height: 13px; margin: 0; accent-color: var(--accent); cursor: pointer;
-}
 .result-group .rgg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .result-group .rgg-count { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .result-group-body { padding: 2px 0 6px; }
 /* 子项相对大类缩进，并用竖向导引线表达从属关系 */
 .result-group > .result-group-body { margin-left: 15px; padding-left: 6px; border-left: 1px solid var(--border); }
-.result-group-body .result-cap .tab { padding-left: 14px; }
 .result-group-body .tab { padding-left: 14px; }
-.result-cap {
-  display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 6px;
-}
-.result-cap:hover { background: var(--surface-2); }
-.result-cap .rcc-check {
-  width: 13px; height: 13px; margin: 0; flex: none;
-  accent-color: var(--accent); cursor: pointer;
-}
-.result-cap .tab { flex: 1; padding-left: 8px; }
 
 /* ---------- more sources (折叠的样本/路径) ---------- */
 .more-src { margin-top: 12px; }
@@ -567,11 +553,6 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   font-variant-numeric: tabular-nums;
 }
 .tab.active .dur { color: var(--accent-strong); }
-.tab .st { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--border-strong); }
-.tab .st.ok { background: var(--ok); }
-.tab .st.warn { background: var(--warn); }
-.tab .st.fail { background: var(--fail); }
-.tab .st.info { background: var(--muted); }
 .tab-panels {
   flex: 1; min-width: 0;
   background: var(--surface); border: 1px solid var(--border);
@@ -609,8 +590,7 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
   /* 窄屏结果分组：每个大类变成一条横向分段，组内小类横向滚动 */
   .result-group { flex: none; border: none; margin: 0 4px 0 0; padding: 0; }
   .result-group-body { display: flex; flex-direction: row; gap: 2px; overflow-x: auto; }
-  .result-group-body .result-cap { flex: none; }
-  .result-group-body .result-cap .tab { padding-left: 11px; }
+  .result-group-body .tab { padding-left: 11px; }
 }
 .panel-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; margin-bottom: 12px; }
 .panel-head b { font-size: 13.8px; }

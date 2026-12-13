@@ -219,8 +219,6 @@ var state = {
   tasks: [],               // 数据库中的任务列表
   overview: null,          // /api/overview 聚合结果（趋势 / 严重级别 / 失败原因 / 作业状态）
   overviewLoading: false,
-  resultHiddenGroups: [],  // 结果页按大类折叠时被隐藏的结果组
-  resultHiddenCaps: [],    // 结果页中单独被隐藏的小类结果
   activeTab: "summary",
   running: false,
   cancelling: false,
@@ -1779,33 +1777,9 @@ function bindEvents() {
   Array.prototype.forEach.call(sidenav.querySelectorAll(".nav-item"), function (btn) {
     btn.addEventListener("click", function () { switchView(btn.dataset.view); });
   });
-  // 阻止 checkbox 的默认行为冒泡到 <details> summary，避免误折叠/误聚焦
-  resultTabs.addEventListener("mousedown", function (e) {
-    var target = e.target;
-    if (!target || !target.closest) return;
-    if (target.closest(".result-group-check") || target.closest(".result-cap-check")) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  });
   resultTabs.addEventListener("click", function (e) {
     var target = e.target;
     if (!target || !target.closest) return;
-    var capCheck = target.closest(".result-cap-check");
-    if (capCheck) {
-      e.preventDefault();
-      e.stopPropagation();
-      toggleResultCap(capCheck.getAttribute("data-result-cap"));
-      return;
-    }
-    var groupCheck = target.closest(".result-group-check");
-    if (groupCheck) {
-      // 只切换大类可见性，不让 checkbox 的无意冒泡把 <details> 折叠掉
-      e.preventDefault();
-      e.stopPropagation();
-      toggleResultGroup(groupCheck.getAttribute("data-result-group"));
-      return;
-    }
     var btn = target.closest(".tab");
     if (btn) selectTab(btn.getAttribute("data-tab"));
   });
@@ -3437,7 +3411,6 @@ function resultTabButton(t) {
   return '<button type="button" class="tab" role="tab" aria-selected="false" tabindex="-1"' +
     ' data-tab="' + esc(t.tab) + '"' +
     (t.cap ? ' title="' + esc(t.cap) + '"' : "") + ">" +
-    (t.status ? '<span class="st ' + statusClass(t.status) + '"></span>' : "") +
     '<span class="label">' + esc(t.label) + "</span>" +
     (t.cap ? '<span class="id">' + esc(t.cap) + "</span>" : "") +
     (t.dur != null ? '<span class="dur">' + esc(fmtMs(t.dur)) + "</span>" : "") +
@@ -3445,7 +3418,7 @@ function resultTabButton(t) {
 }
 
 /* 结果页左侧：概览 + 按大类分组的分析结果 + 原始 JSON。
-   大类可折叠，组头勾选框控制该大类下所有小类结果是否显示。 */
+   大类可折叠，子项直接点击切换结果面板。 */
 function buildResultTabs(ids, results) {
   clearAnalyzerPanels();
   var groups = resultGroupsFor(ids);
@@ -3454,41 +3427,27 @@ function buildResultTabs(ids, results) {
 
   var groupHtml = groups.map(function (group) {
     var items = ids.filter(function (id) { return groupOf(id) === group.key; });
-    var hidden = state.resultHiddenGroups.indexOf(group.key) >= 0;
     var tabsHtml = items.map(function (id) {
       var r = results[id] || {};
-      var capHidden = state.resultHiddenCaps.indexOf(id) >= 0;
-      return '<div class="result-cap" data-result-cap="' + esc(id) + '"' +
-        (hidden || capHidden ? " hidden" : "") + ">" +
-        '<input type="checkbox" class="result-cap-check" data-result-cap="' + esc(id) + '"' +
-          ' aria-label="显示 ' + esc(capabilityName(id)) + ' 结果"' +
-          (hidden || capHidden ? "" : " checked") + ">" +
-        resultTabButton({
-          tab: id,
-          label: capabilityName(id),
-          cap: id,
-          status: r.status,
-          dur: typeof r.duration_ms === "number" ? r.duration_ms : null
-        }) +
-      "</div>";
+      return resultTabButton({
+        tab: id,
+        label: capabilityName(id),
+        cap: id,
+        dur: typeof r.duration_ms === "number" ? r.duration_ms : null
+      });
     }).join("");
     return '<details class="result-group" data-result-group="' + esc(group.key) + '"' +
       (group.open ? " open" : "") + ">" +
       "<summary>" +
-        '<span class="rgg-check"><input type="checkbox" class="result-group-check"' +
-          ' data-result-group="' + esc(group.key) + '"' +
-          ' aria-label="显示 ' + esc(group.name) + ' 结果"' +
-          (hidden ? "" : " checked") + "></span>" +
         '<span class="rgg-name">' + esc(group.name) + "</span>" +
-        '<span class="rgg-count">' + items.length + "/" + items.length + "</span>" +
+        '<span class="rgg-count">' + items.length + "</span>" +
       "</summary>" +
-      '<div class="result-group-body" data-result-group-body="' + esc(group.key) + '"' +
-        (hidden ? " hidden" : "") + ">" + tabsHtml + "</div>" +
+      '<div class="result-group-body" data-result-group-body="' + esc(group.key) +
+        '">' + tabsHtml + "</div>" +
       "</details>";
   }).join("");
 
   resultTabs.innerHTML = summaryTab + groupHtml + rawTab;
-  renderResultGroupVisibility();
 
   ids.forEach(function (id) {
     var panel = document.createElement("div");
@@ -3499,62 +3458,6 @@ function buildResultTabs(ids, results) {
     panel.innerHTML = renderAnalyzerBody(id, results[id]);
     resultPanels.insertBefore(panel, rawPanel);
   });
-}
-
-/* 勾选/取消大类：只控制结果 Tab 的显示，不改变已返回的分析数据 */
-function toggleResultGroup(key) {
-  var index = state.resultHiddenGroups.indexOf(key);
-  if (index >= 0) state.resultHiddenGroups.splice(index, 1);
-  else state.resultHiddenGroups.push(key);
-  renderResultGroupVisibility();
-}
-
-/* 勾选/取消小类：只控制单个结果 Tab 的显示，不重新运行分析 */
-function toggleResultCap(id) {
-  var index = state.resultHiddenCaps.indexOf(id);
-  if (index >= 0) state.resultHiddenCaps.splice(index, 1);
-  else state.resultHiddenCaps.push(id);
-  renderResultGroupVisibility();
-}
-
-function updateResultGroupCount(group, key) {
-  var tabs = group.querySelectorAll(".tab");
-  var visible = 0;
-  Array.prototype.forEach.call(tabs, function (btn) {
-    if (!btn.hidden) visible += 1;
-  });
-  var countEl = group.querySelector(".rgg-count");
-  if (countEl) countEl.textContent = visible + "/" + tabs.length;
-}
-
-/* 大类或小类隐藏后：对应 tab 与整组内容隐藏，计数显示 n/m；若当前打开
-   的结果被隐藏，自动切回第一个仍可见的结果。 */
-function renderResultGroupVisibility() {
-  Array.prototype.forEach.call(resultTabs.querySelectorAll(".result-group"), function (group) {
-    var key = group.getAttribute("data-result-group");
-    var groupHidden = state.resultHiddenGroups.indexOf(key) >= 0;
-    var check = group.querySelector(".result-group-check");
-    var body = group.querySelector(".result-group-body");
-    if (check) check.checked = !groupHidden;
-    if (body) body.hidden = groupHidden;
-    Array.prototype.forEach.call(group.querySelectorAll(".result-cap"), function (row) {
-      var capCheck = row.querySelector(".result-cap-check");
-      var tab = row.querySelector(".tab");
-      if (!capCheck) return;
-      var id = capCheck.getAttribute("data-result-cap");
-      var capHidden = state.resultHiddenCaps.indexOf(id) >= 0;
-      var hidden = groupHidden || capHidden;
-      capCheck.checked = !hidden;
-      row.hidden = hidden;
-      if (tab) tab.hidden = hidden;
-    });
-    updateResultGroupCount(group, key);
-  });
-  var active = resultTabs.querySelector('.tab.active:not([hidden])');
-  if (!active && state.activeTab && state.activeTab !== "summary" && state.activeTab !== "raw") {
-    var first = resultTabs.querySelector('.tab:not([hidden])');
-    selectTab(first ? first.getAttribute("data-tab") : "summary");
-  }
 }
 
 function selectTab(id) {
@@ -3597,8 +3500,6 @@ function stepTab(delta) {
 function clearResults() {
   state.response = null;
   state.activeTab = "summary";
-  state.resultHiddenGroups = [];
-  state.resultHiddenCaps = [];
   state.sym = { q: "", lang: "all", shown: 200 };
   resultTabs.innerHTML = "";
   clearAnalyzerPanels();
