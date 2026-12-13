@@ -7,6 +7,7 @@ text target (valid non-ELF) and a synthetic ELF from tests.conftest.
 
 import contextlib
 import json
+import re
 import subprocess
 import tempfile
 import sys
@@ -284,14 +285,32 @@ class WebStaticRouteTests(unittest.TestCase):
         The stylesheet and the script are separate documents now, so the
         server must hand them out with the right content type and the page
         must reference them -- an inline leftover would silently work while
-        the split files went unused.
+        the split files went unused. Two small inline scripts are kept on
+        purpose -- the pre-CSS theme restore in <head> and the style-switch
+        launcher at the end of <body> -- so the guard here is that every
+        inline script left on the page is one of those two whitelisted ones.
         """
         with urllib.request.urlopen(self.base + "/index.html") as response:
             page = response.read().decode("utf-8")
         self.assertIn('href="console.css"', page)
         self.assertIn('src="console.js"', page)
         self.assertNotIn("<style>", page)
-        self.assertNotIn("<script>", page)
+
+        # External <script src="console.js"> does not match "<script>", so
+        # this only captures real inline blocks.
+        inline_blocks = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
+        whitelisted_markers = (
+            "soinsight-console-style",  # <head> theme restore
+            "style-switch",             # <body> end launcher
+        )
+        self.assertTrue(inline_blocks, "expected the whitelisted inline scripts")
+        self.assertTrue(
+            all(
+                any(marker in block for marker in whitelisted_markers)
+                for block in inline_blocks
+            ),
+            "only the whitelisted inline scripts may remain on the page",
+        )
 
         for route, content_type in (
             ("/console.css", "text/css"),
