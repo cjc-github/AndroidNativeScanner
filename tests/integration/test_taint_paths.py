@@ -13,7 +13,21 @@ sys.path.insert(0, ".")
 
 from pathlib import Path
 
+import pytest
+
 from tests.conftest import build_elf64_with_symbols
+
+try:
+    import capstone
+except ImportError:
+    capstone = None
+
+# Every case here assembles a real x86 call chain and needs the optional
+# capstone decoder for the data-flow analyzer to recognize it; without it
+# the module is skipped instead of failing.
+pytestmark = pytest.mark.skipif(
+    capstone is None, reason="capstone is not installed"
+)
 
 # The calls target the PLT stubs: 0x1000 -> 0x1020 (getenv), 0x1008 -> 0x1030
 # (system). The relative displacement is measured from the next instruction.

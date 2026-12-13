@@ -4,9 +4,23 @@ import json
 import struct
 from io import StringIO
 
+import pytest
+
 from soinsight.cli.main import main
 
 from tests.conftest import build_elf64_with_symbols
+
+try:
+    import capstone
+except ImportError:
+    capstone = None
+
+# The taint path is only observable when the data-flow analyzer can decode
+# the sample's instructions; without the optional capstone there is nothing
+# to track, so the module is skipped instead of failing.
+pytestmark = pytest.mark.skipif(
+    capstone is None, reason="capstone is not installed"
+)
 
 
 # The two lazy stubs: each jumps through its GOT slot.
