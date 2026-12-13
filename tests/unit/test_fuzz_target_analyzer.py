@@ -156,6 +156,49 @@ def test_local_symbols_are_not_candidates():
     assert report.candidates == ()
 
 
+def test_string_parameters_from_jni_symbols_are_normalized():
+    """A JNI symbol without DWARF carries parameters as bare type strings.
+
+    This reproduces the AttributeError: the classifier used to call ``.get``
+    on each element, so a ``str`` parameter crashed the whole analyzer.
+    """
+    report = rank_candidates(
+        (
+            _function(
+                "Java_com_example_Foo_nativeParse",
+                parameters=["JNIEnv *", "jbyteArray"],
+                language="jni",
+                jni={"method": "nativeParse"},
+                short_name="nativeParse",
+            ),
+        ),
+        (),
+    )
+
+    candidate = report.candidates[0]
+    assert candidate.kind == "jni"
+    assert [item.type for item in candidate.parameters] == ["JNIEnv *", "jbyteArray"]
+    assert [item.name for item in candidate.parameters] == ["", ""]
+    assert [item.role for item in candidate.parameters] == ["buffer", "scalar"]
+
+
+def test_string_parameters_from_demangled_cxx_symbols_are_normalized():
+    report = rank_candidates(
+        (
+            _function(
+                "parse_frame",
+                parameters=["const char *", "size_t"],
+                language="c++",
+            ),
+        ),
+        (),
+    )
+
+    roles = [item.role for item in report.candidates[0].parameters]
+    assert roles == ["buffer", "size"]
+    assert report.candidates[0].buffer_length_pairs == 1
+
+
 def test_out_pointer_and_callback_are_classified():
     report = rank_candidates(
         (

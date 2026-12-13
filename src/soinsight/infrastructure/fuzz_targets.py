@@ -254,7 +254,16 @@ def rank_candidates(
         parameters = list(merged) if merged is not None else list(
             record.get("parameters") or ()
         )
-        shapes, pairs, reasons = _classify(parameters)
+        # basic.types gives {name, type} dicts, but the symbol-table fallback
+        # (JNI decode / demangle) only has bare type strings: normalize to one
+        # shape so classification never depends on where the facts came from.
+        normalized: list[dict] = []
+        for parameter in parameters:
+            if isinstance(parameter, dict):
+                normalized.append(parameter)
+            else:
+                normalized.append({"name": "", "type": str(parameter)})
+        shapes, pairs, reasons = _classify(normalized)
 
         jni = record.get("jni")
         short_name = str(record.get("short_name") or raw_name)
