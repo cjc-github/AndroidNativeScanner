@@ -238,6 +238,10 @@ var state = {
   abort: null,            // 正在运行的 /api/analyze 对应的 AbortController
   healthTimer: null,      // 健康检查轮询句柄
   view: "overview",       // 当前所在视图：overview / config / project / results / history / settings
+  ovProjectsRange: "7",    // 总览·项目最近扫描时间范围（天；all=全部）
+  ovProjectsPage: 1,
+  ovRecentRange: "3",      // 总览·最近任务时间范围
+  ovRecentPage: 1,
   taskRunPage: 1,          // 任务详情页实例列表当前页
   sym: { q: "", lang: "all", shown: 200 },
   summaryProjectName: "",   // 结果概览：所属项目
@@ -1671,6 +1675,7 @@ function init() {
   renderCapCount();
   refreshNavState();
   bindEvents();
+  bindOverviewRanges();
   bindEmptyStateBack();
   renderOverview();
   syncTopbarHeight();
@@ -1887,7 +1892,48 @@ function bindEvents() {
     if (ovTask) { openTask(Number(ovTask.getAttribute("data-ov-task"))); return; }
     var ovProject = e.target.closest ? e.target.closest("[data-ov-project]") : null;
     if (ovProject) { openProjectDetail(Number(ovProject.getAttribute("data-ov-project"))); return; }
+    // 总览分页（项目最近扫描 / 最近任务两个表格）
+    if (state.view === "overview") {
+      var ovPg = e.target.closest ? e.target.closest("[data-pg]") : null;
+      if (ovPg) {
+        var host = ovPg.closest("#overview-projects, #overview-recent");
+        if (host === overviewProjects) {
+          var np1 = pagerClick(e, state.ovProjectsPage || 1, ovProjectsFilteredCount());
+          if (np1 !== null) { state.ovProjectsPage = np1; renderOverview(); return; }
+        } else if (host === overviewRecent) {
+          var np2 = pagerClick(e, state.ovRecentPage || 1, ovRecentFilteredCount());
+          if (np2 !== null) { state.ovRecentPage = np2; renderOverview(); return; }
+        }
+      }
+    }
     onHistoryClick(e);
+  });
+}
+
+/* 总览两个表格的时间过滤计数（与 overviewXxxHtml 的过滤逻辑保持一致） */
+function ovProjectsFilteredCount() {
+  var ov = state.overview;
+  if (!ov) return 0;
+  var range = state.ovProjectsRange || "7";
+  var cutoff = range === "all" ? 0 : (Date.now() / 1000) - Number(range) * 86400;
+  return (ov.projects || []).filter(function (p) { return !p.last_scan_at || p.last_scan_at >= cutoff; }).length;
+}
+function ovRecentFilteredCount() {
+  var range = state.ovRecentRange || "3";
+  var cutoff = range === "all" ? 0 : (Date.now() / 1000) - Number(range) * 86400;
+  return (state.tasks || []).filter(function (t) { return t.created_at >= cutoff; }).length;
+}
+
+/* 总览时间范围切换（事件委托到 document，change 不冒泡所以单独绑） */
+function bindOverviewRanges() {
+  document.addEventListener("change", function (e) {
+    var sel = e.target.closest ? e.target.closest("[data-ov-range]") : null;
+    if (!sel) return;
+    var kind = sel.getAttribute("data-ov-range");
+    var v = sel.value;
+    if (kind === "projects") { state.ovProjectsRange = v; state.ovProjectsPage = 1; }
+    else if (kind === "recent") { state.ovRecentRange = v; state.ovRecentPage = 1; }
+    renderOverview();
   });
 }
 
@@ -2872,28 +2918,6 @@ function hideProgress() {
 
 /* 单条任务卡：任务管理页与总览的「最近任务」共用同一套结构，
    点击由 document 上的 onHistoryClick 委托处理。 */
-function taskItemHtml(t) {
-  var time = new Date(t.created_at * 1000);
-  var stamp = time.toLocaleString("zh-CN", { hour12: false });
-  var statusCls = t.status === "success" ? "ok" : "fail";
-  var caps = (t.capabilities || []).join(", ") || t.modules || "全量";
-  return '<div class="history-item" data-tid="' + esc(t.id) + '">' +
-    '<div class="h-main">' +
-      '<div class="h-name">' + esc(t.project_name || "未分类") + " · " + esc(t.name) + "</div>" +
-      '<div class="h-meta">' + esc(stamp) + " · " + esc(t.target_name) +
-        " · " + esc(t.mode) + " · " + esc(caps) + "</div>" +
-      '<div class="h-meta">' +
-        '<span class="chip ' + statusCls + '">' + esc(t.status) + "</span> · " +
-        esc(t.analyzer_count) + " 个分析器 · " + esc(t.finding_count) + " 项发现" +
-        (typeof t.exit_code === "number" ? " · 退出码 " + esc(t.exit_code) : "") +
-      "</div>" +
-    "</div>" +
-    '<div class="h-acts">' +
-      '<button class="small" data-hact="view" type="button">查看</button>' +
-      '<button class="small" data-hact="delete" type="button">删除</button>' +
-    "</div>" +
-  "</div>";
-}
 
 /* 百分比：整数或一位小数，去掉多余的 .0 */
 function fmtPct(value) {
@@ -3030,31 +3054,110 @@ function overviewFailuresHtml() {
   }).join("");
 }
 
+/* 总览·项目最近扫描：时间范围筛选 + 表格 + 分页 */
 function overviewProjectsHtml() {
   var ov = state.overview;
   if (!ov) return '<div class="ov-empty">连接本地服务后显示每个项目的最近扫描时间。</div>';
-  var projects = (ov.projects || []).slice(0, 6);
-  if (!projects.length) {
+  var all = ov.projects || [];
+  if (!all.length) {
     return '<div class="ov-empty">还没有项目。新建项目并运行分析后，这里会显示最近扫描时间。</div>';
   }
+  var range = state.ovProjectsRange || "7";
   var now = Date.now() / 1000;
-  return '<div class="ov-project-list">' + projects.map(function (p) {
-    var never = !p.last_scan_at;
-    var stale = !never && (now - p.last_scan_at) > 7 * 86400;
-    var statusHtml = p.last_status
-      ? '<span class="chip ' + (p.last_status === "success" ? "ok" : "fail") + '">' +
-          (p.last_status === "success" ? "最近成功" : "最近失败") + "</span>"
-      : '<span class="chip info">未扫描</span>';
-    return '<div class="ov-project" data-ov-project="' + esc(p.id) + '">' +
-      '<div class="op-main"><div class="op-name">' + esc(p.name) +
-        (stale ? '<span class="op-stale">超过 7 天</span>' : "") + "</div>" +
-        '<div class="op-meta">' + esc(p.task_count) + " 个任务 · " + esc(p.success_count) +
-          " 次成功 · " + esc(p.finding_count) + " 项发现</div></div>" +
-      '<div class="op-side">' + statusHtml +
-        '<div class="op-time">' + (never ? "尚未扫描" :
-          esc(fmtTime(new Date(p.last_scan_at * 1000).toISOString()))) + "</div></div>" +
+  var cutoff = range === "all" ? 0 : now - Number(range) * 86400;
+  // 未扫描的项目始终保留（时间筛选只作用于"最近扫描时间"）
+  var filtered = all.filter(function (p) { return !p.last_scan_at || p.last_scan_at >= cutoff; });
+  state.ovProjectsPage = clampPage(state.ovProjectsPage || 1, filtered.length);
+  var page = state.ovProjectsPage;
+  var start = (page - 1) * PAGE_SIZE;
+  var rows = filtered.slice(start, start + PAGE_SIZE);
+  var rangeSel = '<select class="ov-range" data-ov-range="projects">' +
+    [["1", "近 1 天"], ["3", "近 3 天"], ["7", "近 7 天"], ["30", "近 30 天"], ["all", "全部"]]
+      .map(function (o) { return '<option value="' + o[0] + '"' + (range === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
+    "</select>";
+  var table;
+  if (!rows.length) {
+    table = '<div class="ov-empty">所选时间范围内没有已扫描的项目。可切换时间范围。</div>';
+  } else {
+    var body = rows.map(function (p) {
+      var never = !p.last_scan_at;
+      var stale = !never && (now - p.last_scan_at) > 7 * 86400;
+      var statusHtml = p.last_status
+        ? '<span class="chip ' + (p.last_status === "success" ? "ok" : "fail") + '">' +
+            (p.last_status === "success" ? "最近成功" : "最近失败") + "</span>"
+        : '<span class="chip info">未扫描</span>';
+      return "<tr>" +
+        '<td><button type="button" class="name-link" data-ov-project="' + esc(p.id) + '">' + esc(p.name) + "</button>" +
+          (stale ? '<span class="op-stale">超过 7 天</span>' : "") + "</td>" +
+        '<td class="c-desc">' + esc(p.task_count) + " 个任务 · " + esc(p.success_count) +
+          " 次成功 · " + esc(p.finding_count) + " 项发现</td>" +
+        '<td class="c-status">' + statusHtml + "</td>" +
+        '<td class="c-time">' + (never ? "尚未扫描" :
+          esc(fmtTime(new Date(p.last_scan_at * 1000).toISOString()))) + "</td>" +
+      "</tr>";
+    }).join("");
+    table =
+      '<div class="p-table-wrap"><table class="p-table"><thead><tr>' +
+        '<th>项目名称</th><th class="c-desc">任务概况</th><th>最近状态</th><th>最近扫描</th>' +
+      "</tr></thead><tbody>" + body + "</tbody></table></div>" +
+      pagerHtml(page, filtered.length, "个项目");
+  }
+  return '<div class="ov-toolbar">' + rangeSel + "</div>" + table;
+}
+
+/* 总览·最近任务：时间范围筛选 + 表格 + 分页 */
+function overviewRecentHtml() {
+  var all = state.tasks || [];
+  if (!all.length) {
+    return '<div class="empty-block">' +
+      '<div class="eb-title">还没有任务</div>' +
+      '<div class="eb-hint">进入项目详情创建任务并运行分析，这里会显示最近任务。</div>' +
+      '<div class="eb-actions">' +
+        '<button type="button" class="primary" data-goto-view="config">去项目管理</button>' +
+      "</div>" +
     "</div>";
-  }).join("") + "</div>";
+  }
+  var range = state.ovRecentRange || "3";
+  var cutoff = range === "all" ? 0 : (Date.now() / 1000) - Number(range) * 86400;
+  var filtered = all.filter(function (t) { return t.created_at >= cutoff; });
+  state.ovRecentPage = clampPage(state.ovRecentPage || 1, filtered.length);
+  var page = state.ovRecentPage;
+  var start = (page - 1) * PAGE_SIZE;
+  var rows = filtered.slice(start, start + PAGE_SIZE);
+  var rangeSel = '<select class="ov-range" data-ov-range="recent">' +
+    [["1", "近 1 天"], ["3", "近 3 天"], ["7", "近 7 天"], ["30", "近 30 天"], ["all", "全部"]]
+      .map(function (o) { return '<option value="' + o[0] + '"' + (range === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
+    "</select>";
+  var table;
+  if (!rows.length) {
+    table = '<div class="ov-empty">所选时间范围内没有任务。可切换时间范围。</div>';
+  } else {
+    var body = rows.map(function (t) {
+      var stamp = fmtTime(new Date(t.created_at * 1000).toISOString());
+      var runCount = typeof t.run_count === "number" ? t.run_count : null;
+      var statusChip = t.status === "running"
+        ? '<span class="chip info">运行中</span>'
+        : '<span class="chip ' + (t.status === "success" ? "ok" : "fail") + '">' +
+          esc(t.status === "success" ? "成功" : "失败") + "</span>";
+      return "<tr>" +
+        '<td><button type="button" class="name-link" data-ov-task="' + esc(t.id) + '" title="' + esc(t.name) + '">' + esc(t.name) + "</button>" +
+          '<div class="cell-sub">' + esc(t.target_name || "—") + "</div></td>" +
+        '<td>' + esc(t.project_name || "未分类") + "</td>" +
+        '<td class="c-time">' + esc(stamp) + "</td>" +
+        '<td>' + (runCount === null ? "—" : esc(runCount)) + "</td>" +
+        '<td class="c-status">' + statusChip + "</td>" +
+        '<td class="c-actions"><div class="row-actions">' +
+          '<button type="button" class="small" data-ov-task="' + esc(t.id) + '">查看</button>' +
+        "</div></td>" +
+      "</tr>";
+    }).join("");
+    table =
+      '<div class="p-table-wrap"><table class="p-table"><thead><tr>' +
+        '<th>任务名称</th><th>所属项目</th><th>开始时间</th><th>实例数</th><th>状态</th><th style="text-align:right">操作</th>' +
+      "</tr></thead><tbody>" + body + "</tbody></table></div>" +
+      pagerHtml(page, filtered.length, "个任务");
+  }
+  return '<div class="ov-toolbar">' + rangeSel + "</div>" + table;
 }
 
 function renderOverview() {
@@ -3064,6 +3167,7 @@ function renderOverview() {
   if (overviewTrend) overviewTrend.innerHTML = overviewTrendHtml();
   if (overviewFailures) overviewFailures.innerHTML = overviewFailuresHtml();
   if (overviewProjects) overviewProjects.innerHTML = overviewProjectsHtml();
+  if (overviewRecent) overviewRecent.innerHTML = overviewRecentHtml();
   if (overviewTrendSummary) {
     var ov = state.overview;
     if (ov && ov.trend && ov.trend.length) {
@@ -3079,20 +3183,6 @@ function renderOverview() {
       overviewTrendSummary.textContent = "每天的任务量、成功数与发现项变化。";
     }
   }
-  if (!overviewRecent) return;
-  var recent = (state.tasks || []).slice(0, 5);
-  if (!recent.length) {
-    overviewRecent.innerHTML =
-      '<div class="empty-block">' +
-        '<div class="eb-title">还没有任务</div>' +
-        '<div class="eb-hint">进入项目详情创建任务并运行分析，这里会显示最近 5 条任务。</div>' +
-        '<div class="eb-actions">' +
-          '<button type="button" class="primary" data-goto-view="config">去项目管理</button>' +
-        "</div>" +
-      "</div>";
-    return;
-  }
-  overviewRecent.innerHTML = recent.map(taskItemHtml).join("");
 }
 
 /* ================= 任务列表（SQLite 持久化）：表格 + 分页 ================= */
