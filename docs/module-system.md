@@ -6,14 +6,14 @@ SOInsight V2 以 `design/design_v2.0.md` 为唯一主设计基线。一级模块
 
 | 模块 ID | 中文名 | 能力数 | CLI 前缀 | 定位 |
 |---|---|---:|---|---|
-| `basic` | 基础分析 | 12 | `soinsight basic` | 建立二进制、ELF、代码结构和统一 IR 基础事实 |
+| `basic` | 基础分析 | 13 | `soinsight basic` | 建立二进制、ELF、代码结构和统一 IR 基础事实 |
 | `advanced` | 高级分析 | 8 | `soinsight advanced` | 从基础事实识别字符串、算法、协议、工具链等语义 |
 | `security` | 安全分析 | 5 | `soinsight security` | 形成安全 Finding、证据和风险结论 |
 | `dynamic` | 动态分析 | 5 | `soinsight dynamic` | 在授权与隔离环境中采集运行时证据 |
 | `ai` | AI 分析 | 8 | `soinsight ai` | 消费已有证据进行语义恢复与解释 |
 | `automation` | 自动化 | 7 | `soinsight automation` | 组合能力形成 Diff、Fuzz、报告和 CI 工作流 |
 
-前 40 项能力来自 V2 原始设计；`automation.report` 和 `automation.workflow` 是为了兑现“自动化报告、批处理和 CI 集成”目标而补充的编排能力；`basic.dynamic`、`security.dynamic-loading` 与 `basic.xref` 是为补齐动态链接事实、动态加载风险判定和代码到数据的交叉引用而新增的能力。
+前 40 项能力来自 V2 原始设计；`automation.report` 和 `automation.workflow` 是为了兑现“自动化报告、批处理和 CI 集成”目标而补充的编排能力；`basic.dynamic`、`security.dynamic-loading`、`basic.xref` 与 `automation.seed` 是为补齐动态链接事实、动态加载风险判定、代码到数据的交叉引用和种子生成而新增的能力。
 
 ## 2. 能力目录
 
@@ -100,11 +100,13 @@ URL/敏感凭据/Base64 分类并归属到 ELF 分节；截断时给出 `STRINGS
 
 `security.vulnerability` 依赖 `security.dangerous-api`，把危险 API 链接事实按符号名映射到
 CWE 类别（命令注入/缓冲区溢出/格式化字符串/路径/权限等），生成带证据链的漏洞模式
-Finding，并输出 `counts_by_cwe`/`counts_by_severity` 计数。它基于链接级事实推断，不含
-调用点上下文证据——`basic.callgraph`/`basic.dataflow` 实现后可提升证据等级。
+Finding，并输出 `counts_by_cwe`/`counts_by_severity` 计数。它已实现为 `detector`：
+`basic.dataflow`/`basic.callgraph`/`basic.symbols` 是它的三条软依赖，三者全部成功且污点库
+可加载时，会为「污点到达的 sink」追加独立规则 `security.vulnerability.taint.<sink>`
+（携带完整链路、CWE 与严重度）；任一缺席时静默降级为纯链接级推断。
 
-`security.risk` 聚合 `security.hardening`、`security.dangerous-api` 的发现项与
-`advanced.strings` 分类事实：按指纹（缺失指纹时按 `rule:message`）去重统计
+`security.risk` 聚合 `security.hardening`、`security.dangerous-api`、
+`security.dynamic-loading` 的发现项与 `advanced.strings` 分类事实：按指纹（缺失指纹时按 `rule:message`）去重统计
 严重度/置信度/类别，按 V1 口径加权 URL/凭据/Base64 指标，叠加
 critical=12/high=8/medium=5/low=2/info=1（可用能力选项
 `security.risk.severity_weights` 覆盖）算出风险分并分档
@@ -112,11 +114,12 @@ low/medium/high/critical。三个内置规则
 `security.sensitive-string`、`security.hardcoded-url`、`security.encoded-payload`
 随规则引擎自动运行，缺失 `advanced.strings` 数据时静默跳过。
 
-风险评分需要三条上游全部成功：非 ELF 目标（或任一上游失败/跳过）会让
+风险评分需要四条上游全部成功：非 ELF 目标（或任一上游失败/跳过）会让
 `security.risk` 以 `DEPENDENCY_FAILED` 整体跳过，此时字符串事实仍会被规则引擎
-转成发现项，但**没有风险分档**——这是有意设计而非缺漏。若希望"缺上游即按
-空集降级评分"，要先给调度器引入"仅用于排序的可选依赖（软依赖）"，规划于
-`security.vulnerability` 阶段一并落地。
+转成发现项，但**没有风险分档**——这是有意设计而非缺漏。调度器已支持
+「仅用于排序的可选依赖（软依赖）」（`optional_requires`，`security.vulnerability`
+的污点链即按此实现）；若希望 `security.risk` 在缺上游时按空集降级评分，可把
+部分硬依赖改写为软依赖，当前实现仍保持硬依赖。
 
 ### 2.4 动态分析
 
@@ -197,7 +200,7 @@ ai.vulnerability-explanation
   consumes: security.vulnerability / security.risk findings
 
 automation.harness
-  consumes: basic.types, advanced.protocol, dynamic.coverage
+  requires: automation.fuzz-target
 ```
 
 `security.dangerous-api` 硬依赖 `basic.symbols`：它按符号名精确匹配导入/导出的危险 API，FORTIFY 变体（`__strcpy_chk`）和前导下划线先归一化再匹配。`basic.callgraph` 是它的**软依赖**（`optional_requires`）：当同一次扫描里存在调用图时，导入型命中会带上调用点数量与地址，证据标 `call-site`；没有调用图时照常工作，证据标 `linkage`。`security.vulnerability` 把这些调用点继续带进自己的证据，但置信度仍是 MEDIUM——调用点证明「被使用」，不证明「参数可控」。

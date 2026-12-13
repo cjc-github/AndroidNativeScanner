@@ -1,6 +1,6 @@
 # 功能实现状态清单
 
-**快照日期：2026-11-09**（基于代码与文档核实；已实现 36/46 项能力）
+**快照日期：2026-12-13**（基于代码与文档核实；已实现 36/46 项能力）
 
 本文档把项目「已实现」与「可能未实现」的功能点整理为一页清单，便于交接与规划。详细路线图见 `project-status.md`，能力定义见 `module-system.md`。
 
@@ -81,7 +81,7 @@
 | `advanced.compiler` | 编译工具链识别：`.comment`/note 段与符号证据（gcc/clang/rustc/swift/NDK/Emscripten/MSVC），提取版本号并区分证据强度 | `analyzers/compiler.py` + `infrastructure/compiler.py` |
 | `advanced.protocol` | 协议特征识别：协议关键字/消息头常量与网络 import 交叉（HTTP/TLS/MQTT/DNS/gRPC/RTSP/RTMP/数据库/WebRTC 等 21 个指纹），多源标 `corroborated` | `analyzers/protocol.py` + `infrastructure/protocol.py` |
 | `advanced.obfuscation` | 混淆/加壳证据：UPX/VMProtect/Themida/OLLVM 等签名、OLLVM 符号、分节熵值（默认阈值 7.0）；**控制流平坦化判定**基于 `basic.cfg` 的图形态：以间接跳转结束的基本块占比达到阈值（状态机经调度表转移的形态），阈值可配；普通代码的误报率为 0 | `analyzers/obfuscation.py` + `infrastructure/obfuscation.py` |
-| `security.risk` | 三源聚合去重 + 严重度/置信度/类别计数 + V1 权重字符串指标 + 风险分档（权重可配） | `analyzers/security.py` |
+| `security.risk` | 四源聚合去重（`security.hardening`/`security.dangerous-api`/`security.dynamic-loading` 的 Finding 与 `advanced.strings` 的字符串指标）+ 严重度/置信度/类别计数 + 风险分档（权重可配） | `analyzers/security.py` |
 | `security.dynamic-loading` | 动态加载风险：继承的 RPATH、相对与全局可写搜索路径、`DT_TEXTREL`、`DF_SYMBOLIC`/`DF_1_INTERPOSE`、无版本依赖 | `analyzers/dynamic_loading.py` |
 | `dynamic.arguments` | 参数采集（计划版）：候选入口与采样点（来自 `basic.symbols`）+ 沙箱化驱动计划 + `dlopen` harness 模板；默认拒绝执行，不采集事件 | `analyzers/dynamic_arguments.py` + `infrastructure/dynamic/collector.py` |
 | `dynamic.memory` | 内存观测（计划版）：依赖库/搜索路径推导的观测白名单 + 映射/堆/栈观测点 + 沙箱化驱动计划 | `analyzers/dynamic_memory.py` |
@@ -149,8 +149,7 @@
 | `ai`（8/8） | `ai.function-name`、`ai.parameter-semantics`、`ai.struct-recovery`、`ai.module-identification`、`ai.algorithm-explanation`、`ai.protocol-explanation`、`ai.vulnerability-explanation`、`ai.assembly-explanation`（全部） |
 | `automation`（2/7） | `automation.crash-cluster`、`automation.workflow` |
 
-`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.risk`、`security.vulnerability`、`security.dynamic-loading`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref` 与 V1 的 URL/Secret/Base64 规则迁移已完成（见上表）；
-下一步建议是 `advanced.file-format`（magic 扫描无需反汇编）与 `advanced.library`。
+`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.risk`、`security.vulnerability`、`security.dynamic-loading`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref`、`automation.seed`、`automation.report` 与 V1 的 URL/Secret/Base64 规则迁移已完成（见上表）。
 
 完整清单与实现顺序见 [未完成分析能力与技术债](pending-capabilities.md)。
 
@@ -160,7 +159,7 @@
 - [ ] **动态分析执行**：授权门、沙箱/隔离执行器、计划/执行分离、四类采集器计划与 `dlopen` harness 模板已落地；仍缺真实采集器（ptrace/frida/eBPF）、事件流与静态结果关联
 - [ ] **AI 分析**：无 Provider 抽象（本地优先策略）、隐私防护、证据引用、模型版本与成本治理
 - [ ] **Automation**：无 Workflow、Fuzz 编排器、批处理流水线（CI Gate 与基线抑制已在 `scan` 落地，尚未编入 Workflow）
-- [ ] **软依赖（order-only dependency）**：调度器的 `requires` 既是排序依据也是跳过闸门；聚合类 Analyzer（`security.risk`、未来的 `security.vulnerability`）需要"仅保证顺序、上游缺席时降级为空集"的可选依赖。当前 `security.risk` 在非 ELF 目标上随链跳过是有意行为（规则报告仍在，缺风险分档）
+- [ ] **软依赖（order-only dependency）**：调度器的 `requires` 既是排序依据也是跳过闸门；聚合类 Analyzer 需要"仅保证顺序、上游缺席时降级为空集"的可选依赖。`security.vulnerability` 的污点链已按此实现（`basic.dataflow`/`basic.callgraph`/`basic.symbols` 三条 optional 齐备才启用）；但 `security.risk` 的四个上游目前仍是硬依赖，非 ELF 目标上随链跳过是有意行为（规则报告仍在，缺风险分档）
 - [ ] ~~缓存治理~~：✅ 已解决——缓存键加入代码指纹（源码变更自动失效），`cache info/clean/prune` 可清理旧版本条目
 - [ ] **插件协议**：entry point 发现已实现，但与外部插件的兼容协议未定义
 - [ ] **报告 Schema**：无机器可校验的 JSON Schema（`docs/cli-output-schema.md` 只是文档描述，未提供 `.schema.json` 与兼容测试）
@@ -183,7 +182,7 @@
 - `basic.symbols` 无法为 stripped 二进制恢复参数名/DWARF 类型（mangled name 之外的类型信息不存在）；
 - `basic.dwarf` 只在有调试信息的二进制上有意义；
 - `security.hardening` 已覆盖 PIE/NX/RELRO、Canary、CFI 与 AArch64 PAC；Canary/CFI 通过对符号表是否存在 `__stack_chk_fail`/`__cfi_*` 引用进行检测（未引用即视为缺失），PAC 通过 `.note.gnu.property` 的 `GNU_PROPERTY_AARCH64_FEATURE_1_AND` 位检测；
-- `security.dangerous-api` 按符号名精确匹配，不含调用点上下文证据；
+- `security.dangerous-api` 按符号名精确匹配（剥 `__` 前缀与 `_chk` 后缀的 FORTIFY 归一化）；有 `basic.callgraph` 时为导入型命中附带调用点证据（`evidence_level=call-site`），否则仅有 linkage 级证据；
 - 未实现能力在 `scan` 严格模式（`--module`）下整域报错，属框架阶段预期行为。
 
 ---

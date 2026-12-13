@@ -127,7 +127,7 @@ soinsight doctor --format json
   "python_version": "3.10.12",
   "python_executable": "/usr/bin/python3",
   "product_modules": 6,
-  "registered_analyzers": 11,
+  "registered_analyzers": 36,
   "legacy_tools": {
     "readelf": "/usr/bin/readelf",
     "nm": "/usr/bin/nm",
@@ -136,7 +136,7 @@ soinsight doctor --format json
 }
 ```
 
-当前注册的 11 个 Analyzer 为 `basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`advanced.strings`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`。
+当前注册的 36 个 Analyzer 按模块分组为：basic 13 个（`basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`）、advanced 8 个（`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`）、security 5 个（`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`）、dynamic 5 个（`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`）与 automation 5 个（`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`）。每个分析器的依赖、data 字段、选项与诊断码见 [分析器参考手册](analyzers-reference.md)。
 
 ## 7. P2 text-only behavior
 
