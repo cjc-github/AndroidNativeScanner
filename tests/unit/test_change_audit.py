@@ -139,6 +139,22 @@ check(
     and not (REPO / "web" / "so-scan.html").exists(),
     "仓库根没有重复的页面副本",
 )
+check(
+    (REPO / "webapp" / "package.json").is_file()
+    and (REPO / "webapp" / "src" / "main.tsx").is_file(),
+    "React 控制台源码在 webapp/",
+)
+check(
+    not (package_web / "console.js").exists(),
+    "旧的手写 console.js 已移除",
+)
+built_assets = package_web / "assets"
+check(
+    built_assets.is_dir()
+    and any(built_assets.glob("index-*.js"))
+    and any(built_assets.glob("index-*.css")),
+    "包内保留 Vite 构建产物（assets/index-*.js|css）",
+)
 
 # --- 5. the report covers both sides of the findings ----------------------
 print()

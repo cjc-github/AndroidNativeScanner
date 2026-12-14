@@ -264,6 +264,16 @@ class WebStaticRouteTests(unittest.TestCase):
                 self.assertEqual(response.status, 200)
                 self.assertIn("SOInsight", response.read().decode("utf-8"))
 
+    def _built_asset_routes(self):
+        """Extract the hashed Vite assets referenced by the built index.html."""
+        with urllib.request.urlopen(self.base + "/index.html") as response:
+            page = response.read().decode("utf-8")
+        css = re.findall(r'href="(/assets/[^"]+\.css)"', page)
+        js = re.findall(r'src="(/assets/[^"]+\.js)"', page)
+        self.assertEqual(len(css), 1, f"expected one built stylesheet, got {css}")
+        self.assertEqual(len(js), 1, f"expected one built script, got {js}")
+        return page, css[0], js[0]
+
     def test_static_assets_are_not_cached_heuristically(self):
         """index.html must revalidate on every reload.
 
@@ -272,49 +282,37 @@ class WebStaticRouteTests(unittest.TestCase):
         a plain reload can still execute the previous version and the page
         then behaves differently from the source on disk.
         """
-        for route in ("/", "/index.html", "/so-scan.html", "/console.css", "/console.js"):
+        _, css_route, js_route = self._built_asset_routes()
+        for route in ("/", "/index.html", "/so-scan.html", css_route, js_route):
             with self.subTest(route=route):
                 with urllib.request.urlopen(self.base + route) as response:
                     cache = (response.headers.get("Cache-Control") or "").lower()
                 self.assertIn("no-cache", cache)
                 self.assertIn("must-revalidate", cache)
 
-    def test_serves_split_console_assets(self):
-        """index.html pulls its CSS/JS from real files instead of inlining them.
+    def test_serves_built_react_assets(self):
+        """index.html is the Vite build of the React console.
 
-        The stylesheet and the script are separate documents now, so the
-        server must hand them out with the right content type and the page
-        must reference them -- an inline leftover would silently work while
-        the split files went unused. Two small inline scripts are kept on
-        purpose -- the pre-CSS theme restore in <head> and the style-switch
-        launcher at the end of <body> -- so the guard here is that every
-        inline script left on the page is one of those two whitelisted ones.
+        The page must reference the hashed bundle under /assets/ instead of
+        the retired hand-written console.js/console.css pair, the server must
+        hand those files out with the right content type, and the only inline
+        script left is the pre-CSS theme restore in <head>.
         """
-        with urllib.request.urlopen(self.base + "/index.html") as response:
-            page = response.read().decode("utf-8")
-        self.assertIn('href="console.css"', page)
-        self.assertIn('src="console.js"', page)
+        page, css_route, js_route = self._built_asset_routes()
+        self.assertNotIn('src="console.js"', page)
+        self.assertNotIn('href="console.css"', page)
+        self.assertIn('id="root"', page)
         self.assertNotIn("<style>", page)
 
-        # External <script src="console.js"> does not match "<script>", so
-        # this only captures real inline blocks.
+        # External module scripts do not match "<script>", so this only
+        # captures real inline blocks.
         inline_blocks = re.findall(r"<script>(.*?)</script>", page, flags=re.S)
-        whitelisted_markers = (
-            "soinsight-console-style",  # <head> theme restore
-            "style-switch",             # <body> end launcher
-        )
-        self.assertTrue(inline_blocks, "expected the whitelisted inline scripts")
-        self.assertTrue(
-            all(
-                any(marker in block for marker in whitelisted_markers)
-                for block in inline_blocks
-            ),
-            "only the whitelisted inline scripts may remain on the page",
-        )
+        self.assertEqual(len(inline_blocks), 1, "expected one theme-restore inline script")
+        self.assertIn("soinsight-console-style", inline_blocks[0])
 
         for route, content_type in (
-            ("/console.css", "text/css"),
-            ("/console.js", "text/javascript"),
+            (css_route, "text/css"),
+            (js_route, "text/javascript"),
         ):
             with self.subTest(route=route):
                 with urllib.request.urlopen(self.base + route) as response:
