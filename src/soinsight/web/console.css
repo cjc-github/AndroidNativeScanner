@@ -145,19 +145,20 @@ a { color: var(--accent); }
 .topbar-link { font-size: 12.5px; white-space: nowrap; text-decoration: none; }
 .topbar-link:hover { text-decoration: underline; }
 
-/* ---------- 界面风格切换器：A/B/C/D 四套皮肤（选择保存在 localStorage） ---------- */
+/* ---------- 界面风格切换器：下拉框选择 A/B/C/D 四套皮肤（选择保存在 localStorage） ---------- */
 .style-switch {
-  display: inline-flex; align-items: center; gap: 2px; flex: none;
-  padding: 3px; border: 1px solid var(--border-strong); border-radius: 999px;
-  background: var(--field-bg);
+  min-width: 220px; font: inherit; font-size: 13px; padding: 6px 10px;
+  border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--field-bg); color: var(--text); cursor: pointer;
 }
-.style-switch button {
-  min-width: 26px; height: 24px; padding: 0 9px; border: none; border-radius: 999px;
-  background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 650;
-  cursor: pointer; transition: background .12s, color .12s;
+.style-switch:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
+
+/* 原生 select 弹出列表的底色由系统决定（通常白色），而选项文字继承页面主题色，
+   暗色主题下浅字配白底几乎不可读；显式给 option 上色，让弹层跟随当前主题 */
+select option {
+  background: var(--bg);
+  color: var(--text);
 }
-.style-switch button:hover { color: var(--accent-strong); }
-.style-switch button.active { background: var(--accent); color: var(--on-accent, #fff); box-shadow: var(--glow); }
 
 /* 窄屏：侧栏变成顶部横向条 */
 @media (max-width: 860px) {
@@ -1456,7 +1457,6 @@ footer {
    注意必须放在后面：与 button:hover 权重相同时靠源序取胜。 */
 button.primary:hover:not(:disabled),
 .pager button.current:hover:not(:disabled),
-.style-switch button.active:hover,
 .task-empty .te-cta:hover,
 .proj-side .ps-cta:hover {
   color: var(--on-accent, #fff);
@@ -1465,7 +1465,7 @@ button.primary:hover:not(:disabled),
 /* ==================================================================
    界面风格 B / C / D：只覆盖基础色板（派生 -bg / -border 色自动跟随），
    布局差异（B 顶栏、C 图标窄栏 + 高密度）单独写在色板块后面。
-   切换入口在设置页的 .style-switch，选择保存在 localStorage。
+   切换入口在设置页的 .style-switch 下拉框，选择保存在 localStorage。
    ================================================================== */
 html[data-style="b"] {
   /* B · 清爽 SaaS 浅色 */
