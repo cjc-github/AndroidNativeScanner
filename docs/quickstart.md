@@ -147,6 +147,15 @@ python3 web/server.py --no-open   # 不自动打开浏览器
 
 `src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景。
 
+主控制台前端是 React 应用，源码在 `webapp/`，构建产物已经提交，运行时不依赖 Node。需要改前端时：
+
+```bash
+cd webapp
+npm install
+npm run build    # 类型检查 + 构建到 src/soinsight/web
+npm run dev      # 本地开发，/api 代理到 127.0.0.1:8791
+```
+
 > 仅监听本机 `127.0.0.1`，不上传任何数据到外部网络；非 ELF 文件或非法路径会被直接拒绝。
 > 分析结果 JSON 会存到 `reports/` 目录，「结果 JSON」Tab 里给出路径与下载入口，页面不内联渲染数 MB 的完整数据。
 

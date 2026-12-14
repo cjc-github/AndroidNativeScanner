@@ -136,6 +136,17 @@ soinsight web                    # 同一控制台（包内入口，不自动打
 控制台实现在包内 `soinsight/web/console.py`，仓库根的 `web/server.py` 是它的薄包装，
 因此脚本与 `soinsight web` 跑的是同一份代码。
 
+主控制台前端使用 **Vite + React + TypeScript**，源码在 `webapp/`，构建产物
+（`index.html` + `assets/`）提交在 `src/soinsight/web/`，因此运行时仍然只需要 Python，
+不要求安装 Node。修改前端后重新构建即可：
+
+```bash
+cd webapp
+npm install
+npm run build        # 类型检查 + 构建，产物写到 ../src/soinsight/web
+npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
+```
+
 - 支持拖拽上传、服务器绝对路径、`in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
 - 分析能力支持任意多选（依赖自动补齐），也可切到「组合扫描」跑全部已实现 Analyzer；
 - 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
@@ -172,8 +183,9 @@ AndroidNativeScanner/
 │           ├── dynamic/        # 动态采集底座：授权门、驱动计划、dlopen harness
 │           ├── report_building.py  # 报告文档构建（按分析器分节）
 │           └── seed_gen.py     # 种子语料生成（格式/协议/常量事实）
+├── webapp/                     # 主控制台前端源码（Vite + React + TypeScript）
 ├── tests/                      # V2 单元与集成测试
-├── web/                        # 本地 Web 控制台：server.py / index.html / so-scan.html
+├── web/                        # 本地 Web 服务薄包装：server.py
 ├── scripts/build_cli.sh        # Wheel 构建与入口校验
 ├── docs/                       # 使用与开发文档
 └── design/                     # V2 主设计、V3 占位与 V1 历史规划

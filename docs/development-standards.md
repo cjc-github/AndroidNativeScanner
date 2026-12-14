@@ -152,6 +152,10 @@ class SubprocessSandboxExecutor:
 
 **资源不要留重复副本**：控制台页面只保留包内一份，打包时随包带走。
 
+主控制台前端源码唯一保存在 `webapp/`（Vite + React + TypeScript）。包内的
+`src/soinsight/web/index.html` 与 `assets/` 是 `npm run build` 的产物，运行时
+不需要 Node；不要手改构建产物，改前端请改 `webapp/src/` 后重新构建。
+
 **执行方式**：`tests/unit/test_change_audit.py` 第 4 项检查包内没有第二个
 `server.py`、没有重复的模板目录、仓库根没有重复的页面副本。
 
