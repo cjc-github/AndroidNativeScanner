@@ -1,0 +1,543 @@
+import { useConsole } from "../state";
+import {
+  ChartSvg,
+  DocSvg,
+  PencilSvg,
+  PlusSvg,
+  Pager,
+  StatusChip,
+} from "../components/common";
+import { TaskCapsSummary } from "../components/CapabilityTree";
+import { clampPage, fmtEpoch } from "../shared/format";
+import type { Run, Task } from "../shared/types";
+
+const PAGE_SIZE = 10;
+
+function Breadcrumb({ items }: { items: { label: string; onClick?: () => void }[] }) {
+  return (
+    <div className="proj-topbar">
+      <nav className="breadcrumb" aria-label="层级导航">
+        {items.map((item, i) => (
+          <span key={i}>
+            {i > 0 && <span className="crumb-sep">/</span>}
+            {item.onClick ? (
+              <button type="button" className="crumb" onClick={item.onClick}>
+                {item.label}
+              </button>
+            ) : (
+              <span className="crumb current">{item.label}</span>
+            )}
+          </span>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function RunPage({ task, run }: { task: Task; run: Run }) {
+  const s = useConsole();
+  const modeLabel =
+    run.mode === "scan"
+      ? "组合扫描（basic + advanced + security）"
+      : run.mode === "single"
+      ? "单能力：" + (run.capabilities || []).join(", ")
+      : "自选分析项 " +
+        (run.capabilities || []).length +
+        " 项" +
+        (run.capabilities && run.capabilities.length ? "：" + run.capabilities.join(", ") : "");
+
+  return (
+    <section className="view active" data-view="project">
+      <Breadcrumb
+        items={[
+          { label: "项目管理", onClick: s.backToProjects },
+          { label: task.project_name || "项目", onClick: s.backToProject },
+          { label: task.name, onClick: s.backToTask },
+          { label: "实例 " + run.seq },
+        ]}
+      />
+      <div className="panel">
+        <h3 style={{ margin: "0 0 12px", fontSize: 15 }}>
+          实例 {run.seq}{" "}
+          <span className={"chip " + (run.status === "success" ? "ok" : "fail")}>
+            {run.status === "success" ? "成功" : "失败"}
+          </span>
+        </h3>
+        <div className="kv">
+          <div>
+            <div className="k">所属任务</div>
+            <div className="v">{task.name}</div>
+          </div>
+          <div>
+            <div className="k">目标</div>
+            <div className="v">{run.target_name || "—"}</div>
+          </div>
+          <div>
+            <div className="k">分析项</div>
+            <div className="v">{modeLabel}</div>
+          </div>
+          <div>
+            <div className="k">运行时间</div>
+            <div className="v">{fmtEpoch(run.created_at)}</div>
+          </div>
+          <div>
+            <div className="k">耗时</div>
+            <div className="v">
+              {typeof run.duration_ms === "number" ? (run.duration_ms / 1000).toFixed(1) + " s" : "—"}
+            </div>
+          </div>
+          <div>
+            <div className="k">分析器</div>
+            <div className="v">{run.analyzer_count} 个</div>
+          </div>
+          <div>
+            <div className="k">发现项</div>
+            <div className="v">{run.finding_count} 项</div>
+          </div>
+          <div>
+            <div className="k">退出码</div>
+            <div className="v">{typeof run.exit_code === "number" ? run.exit_code : "—"}</div>
+          </div>
+        </div>
+        {run.error_message && (
+          <div className="es-hint" style={{ marginTop: 10, color: "var(--fail)" }}>
+            失败原因：{run.error_message}
+          </div>
+        )}
+        <div className="ss-head" style={{ marginTop: 16 }}>
+          <h2>本次结果</h2>
+          <span className="ss-actions">
+            <button
+              type="button"
+              className="primary small"
+              onClick={() => void s.viewTaskRun(Number(run.id))}
+            >
+              回放完整结果
+            </button>
+          </span>
+        </div>
+        <p className="hint">
+          点击「回放完整结果」切换到分析结果视图，可查看该实例的全部分析器明细。
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
+  const s = useConsole();
+  const page = clampPage(s.taskRunPage, runs.length, PAGE_SIZE);
+  const rows = runs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const caps = (task.capabilities || []).join(", ");
+  const ignore = caps; // keep parity with legacy mode label computation
+  void ignore;
+
+  return (
+    <section className="view active" data-view="project">
+      <Breadcrumb
+        items={[
+          { label: "项目管理", onClick: s.backToProjects },
+          { label: task.project_name || "项目", onClick: s.backToProject },
+          { label: task.name },
+        ]}
+      />
+      <div className="task-head">
+        <div className="th-main">
+          <h2 className="th-name">{task.name}</h2>
+          <div className="th-meta">
+            {task.project_name || "—"} · {task.target_name || "—"}
+          </div>
+          {task.description && <div className="th-desc">{task.description}</div>}
+        </div>
+        <div className="th-actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={s.taskRunBusy}
+            onClick={() => void s.runTaskNow(task)}
+          >
+            <span className={"spinner" + (s.taskRunBusy ? " on" : "")} />
+            <span>{s.taskRunBusy ? "运行中…" : "▶ 运行"}</span>
+          </button>
+          <button type="button" className="ghost" onClick={() => s.openTaskCapsEditor(task)}>
+            修改分析项
+          </button>
+        </div>
+      </div>
+
+      <div className="task-config">
+        <div className="tc-row">
+          <span className="k">所属项目</span>
+          <span className="v">{task.project_name || "—"}</span>
+        </div>
+        <div className="tc-row">
+          <span className="k">目标</span>
+          <span className="v">{task.target_name || "—"}</span>
+        </div>
+        <div className="tc-row">
+          <span className="k">任务描述</span>
+          <span className="v">{task.description || "—"}</span>
+        </div>
+        <div className="tc-row tc-caps">
+          <span className="k">分析项</span>
+          <span className="v">
+            <TaskCapsSummary task={task} />
+          </span>
+        </div>
+      </div>
+
+      {!runs.length ? (
+        <div className="task-empty">
+          <div className="te-icon">
+            <DocSvg />
+          </div>
+          <div className="te-title">还没有运行实例</div>
+          <div className="te-desc">
+            点击右上角「▶ 运行」开始第一次分析，每次运行都会记录为一个实例。
+          </div>
+        </div>
+      ) : (
+        <div className="panel proj-list-panel">
+          <div className="list-head">
+            <div className="lh-main">
+              <h2>运行实例</h2>
+              <div className="lh-sub">每次运行产生一个实例，点击实例名进入详情。</div>
+            </div>
+          </div>
+          <div className="p-table-wrap">
+            <table className="p-table">
+              <thead>
+                <tr>
+                  <th>实例</th>
+                  <th className="c-desc">目标</th>
+                  <th>分析内容</th>
+                  <th>发现项</th>
+                  <th>耗时</th>
+                  <th>状态</th>
+                  <th style={{ textAlign: "right" }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => {
+                  const caps2 =
+                    r.mode === "scan" ? "组合扫描" : (r.capabilities || []).length + " 项";
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="name-link"
+                          onClick={() => s.openRunPage(r)}
+                        >
+                          实例 {r.seq}
+                        </button>
+                        <div className="cell-sub">{fmtEpoch(r.created_at)}</div>
+                      </td>
+                      <td className="c-desc">
+                        <div className="cell-desc clamp-2">{r.target_name || "—"}</div>
+                      </td>
+                      <td>
+                        {caps2} · {r.analyzer_count} 个分析器
+                      </td>
+                      <td>{r.finding_count} 项</td>
+                      <td className="c-time">
+                        {typeof r.duration_ms === "number"
+                          ? (r.duration_ms / 1000).toFixed(1) + " s"
+                          : "—"}
+                      </td>
+                      <td className="c-status">
+                        <span
+                          className={
+                            "chip " +
+                            (r.status === "success"
+                              ? "ok"
+                              : r.status === "running"
+                              ? "info"
+                              : "fail")
+                          }
+                        >
+                          {r.status === "success"
+                            ? "成功"
+                            : r.status === "running"
+                            ? "运行中"
+                            : "失败"}
+                        </span>
+                      </td>
+                      <td className="c-actions">
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="small"
+                            disabled={r.status === "running"}
+                            title={r.status === "running" ? "实例运行中，结束后可查看" : undefined}
+                            onClick={() => void s.viewTaskRun(Number(r.id))}
+                          >
+                            查看结果
+                          </button>
+                          <button
+                            type="button"
+                            className="small danger-btn"
+                            disabled={r.status === "running"}
+                            onClick={() => s.requestDeleteRun(r)}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={page}
+            total={runs.length}
+            label="个实例"
+            pageSize={PAGE_SIZE}
+            onPage={s.setTaskRunPage}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function ProjectDetailView() {
+  const s = useConsole();
+
+  if (s.subPage && s.subRun && s.subPage.task) {
+    return <RunPage task={s.subPage.task} run={s.subRun} />;
+  }
+
+  if (s.subPage) {
+    if (s.subPage.task) {
+      return <TaskPage task={s.subPage.task} runs={s.subPage.runs} />;
+    }
+    return (
+      <section className="view active" data-view="project">
+        <Breadcrumb items={[{ label: "项目管理", onClick: s.backToProjects }, { label: "任务详情" }]} />
+        <div className="panel">
+          <p className="hint">正在加载任务详情…</p>
+        </div>
+      </section>
+    );
+  }
+
+  const project = s.projects.filter((p) => p.id === s.currentProjectId)[0];
+  if (!project) {
+    return (
+      <section className="view active" data-view="project">
+        <Breadcrumb items={[{ label: "项目管理", onClick: s.backToProjects }, { label: "项目" }]} />
+        <div className="empty-block">
+          <div className="eb-title">项目不存在或已被删除</div>
+          <div className="eb-actions">
+            <button type="button" className="primary" onClick={s.backToProjects}>
+              返回项目管理
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const tasks = s.tasks.filter((t) => t.project_id === project.id);
+  const page = clampPage(s.taskPage, tasks.length, PAGE_SIZE);
+  const rows = tasks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const successCount = tasks.filter((t) => t.status === "success").length;
+  const failureCount = tasks.length - successCount;
+  const findingCount = tasks.reduce((sum, t) => sum + (Number(t.finding_count) || 0), 0);
+  const lastScan = tasks.reduce((latest, t) => Math.max(latest, Number(t.created_at) || 0), 0);
+
+  return (
+    <section className="view active" data-view="project">
+      <Breadcrumb items={[{ label: "项目管理", onClick: s.backToProjects }, { label: project.name }]} />
+
+      <div className="proj-banner">
+        <div className="pb-avatar">
+          {((project.name || "?").trim().charAt(0) || "?").toUpperCase()}
+        </div>
+        <div className="pb-info">
+          <div className="pb-name">
+            {project.name}
+            <span className="chip">{project.task_count} 个任务</span>
+          </div>
+          <div className="pb-meta">
+            {project.description || "（暂无描述）"}　·　创建于 {fmtEpoch(project.created_at)}
+          </div>
+        </div>
+        <div className="pb-actions">
+          <button type="button" className="primary" onClick={s.openTaskModal}>
+            ＋ 新建任务
+          </button>
+          <button type="button" className="ghost" onClick={() => s.openEditModal("project", project)}>
+            编辑项目
+          </button>
+        </div>
+      </div>
+
+      <div className="proj-layout">
+        <div className="proj-main">
+          <div className="panel proj-list-panel">
+            <div className="list-head">
+              <div className="lh-main">
+                <h2>任务列表</h2>
+                <div className="lh-sub">
+                  共 {tasks.length} 个任务 · 第 {page} / {Math.max(1, Math.ceil(tasks.length / PAGE_SIZE))} 页
+                </div>
+              </div>
+            </div>
+
+            {!tasks.length ? (
+              <div className="task-empty">
+                <div className="te-icon">
+                  <DocSvg />
+                </div>
+                <div className="te-title">该项目还没有任务</div>
+                <div className="te-desc">
+                  点击下方「＋ 新建任务」按钮
+                  <br />
+                  选择目标文件与分析能力，开始第一次扫描。
+                </div>
+                <button type="button" className="te-cta" onClick={s.openTaskModal}>
+                  ＋ 新建任务
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="p-table-wrap">
+                  <table className="p-table">
+                    <thead>
+                      <tr>
+                        <th>任务名称</th>
+                        <th className="c-desc">描述</th>
+                        <th>状态</th>
+                        <th>创建时间</th>
+                        <th style={{ textAlign: "right" }}>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((t) => {
+                        const caps3 = (t.capabilities || []).join(", ") || t.modules || "全量";
+                        return (
+                          <tr key={t.id}>
+                            <td>
+                              {t.status === "success" ? (
+                                <button
+                                  type="button"
+                                  className="name-link clamp-2"
+                                  title={t.name}
+                                  onClick={() => void s.openTaskDetail(Number(t.id))}
+                                >
+                                  {t.name}
+                                </button>
+                              ) : (
+                                <span className="clamp-2" title={t.name}>
+                                  {t.name}
+                                </span>
+                              )}
+                              <div className="cell-sub">
+                                {t.target_name || "—"} · {caps3}
+                              </div>
+                            </td>
+                            <td className="c-desc">
+                              <div className="cell-desc clamp-2" title={t.description}>
+                                {t.description ? (
+                                  t.description
+                                ) : (
+                                  <span className="cell-sub">（无描述）</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="c-status">
+                              <StatusChip status={t.status} />
+                            </td>
+                            <td className="c-time">{fmtEpoch(t.created_at)}</td>
+                            <td className="c-actions">
+                              <div className="row-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="编辑"
+                                  aria-label="编辑"
+                                  onClick={() => s.openEditModal("task", t)}
+                                >
+                                  <PencilSvg />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="small danger-btn"
+                                  onClick={() => s.requestDeleteTask(t)}
+                                >
+                                  删除
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager
+                  page={page}
+                  total={tasks.length}
+                  label="个任务"
+                  pageSize={PAGE_SIZE}
+                  onPage={s.setTaskPage}
+                />
+              </>
+            )}
+          </div>
+        </div>
+
+        <aside className="proj-side">
+          <div className="panel">
+            <h3>
+              <PlusSvg />
+              增加任务
+            </h3>
+            <p className="hint">选择目标文件与分析能力，运行后结果会自动归档到当前项目。</p>
+            <button type="button" className="ps-cta" onClick={s.openTaskModal}>
+              ＋ 新建任务
+            </button>
+            <button
+              type="button"
+              className="ps-cta-ghost"
+              onClick={() => s.openEditModal("project", project)}
+            >
+              <PencilSvg />
+              <span>编辑项目</span>
+            </button>
+          </div>
+          <div className="panel">
+            <h3>
+              <ChartSvg />
+              项目概览
+            </h3>
+            <ul className="side-stat-list">
+              <li>
+                <span className="ssk">任务</span>
+                <span className="ssv">{tasks.length}</span>
+              </li>
+              <li>
+                <span className="ssk">成功 / 失败</span>
+                <span className="ssv">
+                  {successCount} / {failureCount}
+                </span>
+              </li>
+              <li>
+                <span className="ssk">发现项</span>
+                <span className="ssv">{findingCount}</span>
+              </li>
+              <li>
+                <span className="ssk">最近扫描</span>
+                <span className="ssv">{lastScan ? fmtEpoch(lastScan) : "尚未扫描"}</span>
+              </li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}

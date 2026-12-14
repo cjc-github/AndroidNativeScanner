@@ -197,3 +197,6 @@ in/*
 out/
 # Claude Code 本地运行时（worktrees 等）
 .claude/
+
+# Frontend dependencies (Vite/React build is committed)
+webapp/node_modules/

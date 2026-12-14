@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOInsight Web 控制台</title>
+<script>
+/* 在样式表加载前恢复上次的界面风格（A/B/C/D），避免换肤闪烁。
+   默认风格为 B（清爽 SaaS 浅色）；未保存过偏好时用这个默认值。 */
+try { document.documentElement.dataset.style = localStorage.getItem("soinsight-console-style") || "b"; } catch (e) {}
+</script>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
