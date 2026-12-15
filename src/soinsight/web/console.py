@@ -244,7 +244,6 @@ def _migrate_projects_unique_name(conn) -> None:
     旧库里可能已经有重名项目（此前不限制），重建时给重复的名字追加
     「 #2」「 #3」后缀，保证迁移本身一定能成功。
     """
-    columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects)")]
     index_sql = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_projects_name'"
     ).fetchone()

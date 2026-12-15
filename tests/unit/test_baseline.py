@@ -1,7 +1,6 @@
 """Unit tests for baseline suppression and the CI gate."""
 
 import json
-from pathlib import Path
 
 import pytest
 

@@ -1,15 +1,12 @@
 """Unit tests for the built-in advanced.file-format analyzer."""
 
-import struct
 from pathlib import Path
-
-import pytest
 
 from soinsight.analyzers.file_format import AdvancedFileFormatAnalyzer
 from soinsight.core.analyzer import AnalysisContext
 from soinsight.core.models import AnalysisStatus, AnalysisTarget
 from soinsight.infrastructure.config import RuntimeConfig
-from soinsight.infrastructure.formats import FormatHit, scan
+from soinsight.infrastructure.formats import scan
 
 
 def _analyze(path: Path, **extra) -> object:

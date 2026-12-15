@@ -24,7 +24,7 @@ signature is worse than a mangled one. The public entry point never raises.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 class _DemangleError(Exception):

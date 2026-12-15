@@ -357,8 +357,6 @@ def test_dependency_signature_lists_only_planned_optional_deps():
 
 def test_non_cacheable_analyzer_is_never_replayed(tmp_path):
     """A host-dependent analyzer must not reuse an entry across runs."""
-    from soinsight.core.runtime import DependencyPlanner
-
     target_file = tmp_path / "sample.so"
     target_file.write_bytes(b"sample")
 

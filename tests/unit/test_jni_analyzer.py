@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from jni_builder import (  # noqa: E402
     NAMED_FN_ADDR,
-    ON_LOAD_ADDR,
     STRIPPED_FN_ADDR,
     build_jni_image,
     build_stripped_jni_image,

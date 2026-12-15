@@ -540,7 +540,6 @@ def build_rich_dwarf_sections() -> dict[str, bytes]:
     # class Base { virtual void f(); int b; }
     base_ref = die_base + len(body)
     body += _dwarf_uleb(3) + b"Base\x00" + bytes([8])
-    vf_ref = die_base + len(body)
     body += _dwarf_uleb(4) + b"f\x00" + b"_ZN4Base1fEv\x00"
     body += struct.pack("<Q", 0x1000) + bytes([2, 1])
     body += _dwarf_uleb(0)  # end of subprogram children
@@ -548,14 +547,12 @@ def build_rich_dwarf_sections() -> dict[str, bytes]:
     body += _dwarf_uleb(0)  # end of class Base children
 
     # class Derived : public Base { int x; }
-    derived_ref = die_base + len(body)
     body += _dwarf_uleb(3) + b"Derived\x00" + bytes([16])
     body += _dwarf_uleb(6) + struct.pack("<I", base_ref) + bytes([0])
     body += _dwarf_uleb(5) + b"x\x00" + struct.pack("<I", int_ref) + bytes([8])
     body += _dwarf_uleb(0)  # end of class Derived children
 
     # enum Color { RED=0, GREEN=1 }
-    enum_ref = die_base + len(body)
     body += _dwarf_uleb(8) + b"Color\x00" + bytes([4])
     body += _dwarf_uleb(9) + b"RED\x00" + bytes([0])
     body += _dwarf_uleb(9) + b"GREEN\x00" + bytes([1])

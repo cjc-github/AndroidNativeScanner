@@ -17,11 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..elf import parse_elf
-from . import constants as dwarf
 from .constants import (
     _NAMESPACE_TAGS,
     DW_AT_abstract_origin,
-    DW_AT_comp_dir,
     DW_AT_byte_size,
     DW_AT_accessibility,
     DW_AT_artificial,
@@ -92,7 +90,6 @@ from .constants import (
     DW_TAG_subprogram,
     DW_TAG_subroutine_type,
     DW_TAG_member,
-    DW_TAG_typedef,
     DW_TAG_union_type,
     DW_TAG_variable,
     DW_TAG_volatile_type,

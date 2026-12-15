@@ -139,7 +139,7 @@ class BasicDwarfAnalyzer(Analyzer):
                 if func.get('return_type'):
                     lines.append(f"    返回类型: {func['return_type']}")
                 if func.get('parameters'):
-                    lines.append(f"    参数:")
+                    lines.append("    参数:")
                     for param in func['parameters']:
                         param_name = param.get('name', '未命名')
                         param_type = param.get('type', '未知')

@@ -1011,9 +1011,6 @@ def _dedupe(findings: list[Finding]) -> tuple[list[Finding], int]:
 
 def _string_indicators(context) -> dict[str, int]:
     """V1-style weights over classified strings; no double count with rules."""
-    labels = {
-        "Key": 4, "Token": 4, "JWT": 3,
-    }
     strings = context.require("advanced.strings")
     classified = strings.data.get("classified", {})
     sensitive = classified.get("sensitive", {})

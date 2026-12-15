@@ -66,7 +66,6 @@ def identify(
 ) -> ProtocolReport:
     """Match string and symbol evidence against the protocol table."""
     hits: list[ProtocolHit] = []
-    symbol_pool = frozenset(symbol_names)
     for fingerprint in _PROTOCOLS:
         evidence: list[ProtocolEvidence] = []
         for marker in fingerprint.get("strings", ()):

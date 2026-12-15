@@ -1,6 +1,6 @@
 """Normalized security finding model."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from .status import Confidence, Severity

@@ -2,8 +2,6 @@
 
 import time
 
-import pytest
-
 from soinsight.core.analyzer import AnalysisContext, Analyzer, AnalyzerMetadata
 from soinsight.core.analyzer import AnalyzerRegistry
 from soinsight.core.models import AnalysisResult, AnalysisStatus, AnalysisTarget
@@ -135,7 +133,6 @@ def test_scheduler_timeout_does_not_block_the_process():
 
     registry = _registry(_HangingAnalyzer())
     context = AnalysisContext("run", _target(), RuntimeConfig())
-    before = threading.active_count()
 
     DAGScheduler().run(
         DependencyPlanner().build(("basic.hang",), registry),

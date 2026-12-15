@@ -1,7 +1,5 @@
 """Unit tests for the dynamic execution substrate."""
 
-from pathlib import Path
-
 import pytest
 
 from soinsight.infrastructure.config import RuntimeConfig

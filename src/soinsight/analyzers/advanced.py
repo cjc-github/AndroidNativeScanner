@@ -144,7 +144,7 @@ class AdvancedStringsAnalyzer(Analyzer):
                     lines.append(f"    - {value}")
 
                 if truncated:
-                    lines.append(f"    ...（已截断）")
+                    lines.append("    ...（已截断）")
             lines.append("")
 
         # 显示部分字符串样本

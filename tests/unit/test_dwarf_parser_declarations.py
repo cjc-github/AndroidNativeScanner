@@ -173,7 +173,6 @@ def test_dwarf5_line_table_resolves_declaration_files(tmp_path):
         b"/work\x00five.cpp\x00five\x00_ZN4demo4Base7computeEi\x00"
     )
     cu_die = _uleb(1) + struct.pack("<I", 6) + struct.pack("<I", 0)
-    die_base = 4 + 2 + 1 + 1 + 4 + len(cu_die)
 
     body = bytearray()
     body += _uleb(2)

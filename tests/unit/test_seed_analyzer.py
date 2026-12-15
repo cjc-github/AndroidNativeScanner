@@ -1,7 +1,5 @@
 """Unit tests for automation.seed."""
 
-import pytest
-
 from soinsight.analyzers.automation_seed import AutomationSeedAnalyzer
 from soinsight.core.analyzer import AnalysisContext
 from soinsight.core.models import AnalysisResult, AnalysisStatus, AnalysisTarget

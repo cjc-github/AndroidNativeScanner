@@ -314,7 +314,6 @@ def _resolve_references(
     follows. Code that belongs to no function is decoded afterwards so that
     PLT stubs and similar regions are covered too.
     """
-    arch = profile.arch
     xrefs: list[dict] = []
     truncated = False
 

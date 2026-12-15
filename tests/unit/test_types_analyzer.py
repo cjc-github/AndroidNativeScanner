@@ -2,8 +2,6 @@
 
 import json
 
-import pytest
-
 from soinsight.analyzers.dwarf import BasicDwarfAnalyzer
 from soinsight.analyzers.types import BasicTypesAnalyzer
 from soinsight.core.analyzer import AnalysisContext

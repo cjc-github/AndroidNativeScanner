@@ -87,7 +87,6 @@ def decode_jni_symbol(name: str) -> JniSymbol | None:
             parameters, return_type = parsed
             body = body[:overload_at]
 
-    decoded = _unescape(body)
     parts = _split_escaped(body)
     if len(parts) < 2 or not all(parts):
         # Every component must be non-empty: the escaping rules guarantee that

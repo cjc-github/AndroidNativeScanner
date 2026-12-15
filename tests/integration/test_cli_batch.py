@@ -3,8 +3,6 @@
 from io import StringIO
 import json
 
-import pytest
-
 from soinsight.cli.main import main
 
 

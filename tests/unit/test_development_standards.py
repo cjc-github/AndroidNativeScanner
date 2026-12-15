@@ -9,7 +9,6 @@ checks can be run by hand with
 ``python tests/unit/test_development_standards.py``.
 """
 
-import json
 import re
 import subprocess
 import sys

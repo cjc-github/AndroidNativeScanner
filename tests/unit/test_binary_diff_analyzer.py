@@ -5,7 +5,6 @@ from pathlib import Path
 from soinsight.analyzers.binary_diff import AutomationBinaryDiffAnalyzer
 from soinsight.core.analyzer import AnalysisContext
 from soinsight.core.models import AnalysisStatus, AnalysisTarget
-from soinsight.infrastructure.binary_diff import diff_functions
 from soinsight.infrastructure.config import RuntimeConfig
 
 

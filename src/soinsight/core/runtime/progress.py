@@ -13,8 +13,6 @@ the scheduler would abort the run, so the runtime wraps calls defensively.
 from abc import ABC
 from dataclasses import dataclass
 
-from ..models import AnalysisResult
-
 KIND_RUN_START = "run_start"
 KIND_STAGE_START = "stage_start"
 KIND_ANALYZER_START = "analyzer_start"

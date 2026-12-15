@@ -135,12 +135,6 @@ def find_dynamic_registrations(elf, blob: bytes) -> JniDynamicReport:
         for section in elf.sections
         if section.flags & _SHF_EXECINSTR and section.size > 0
     )
-    symbols_by_address = {
-        symbol.value: symbol.name
-        for symbol in elf.symbols
-        if symbol.is_defined and symbol.is_function and symbol.value > 0 and symbol.name
-    }
-
     registrations: list[JniDynamicRegistration] = []
     array_count = 0
     seen_slots: set[int] = set()

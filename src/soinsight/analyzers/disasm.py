@@ -173,7 +173,6 @@ def _collect(
 ) -> tuple[list[dict], list[dict], bool]:
     """Merge symbol bounds with prologue hits and decode instructions."""
     data = path.read_bytes()
-    arch = profile.family if profile is not None else None
 
     # The boundary helper keeps the raw symbol value next to the normalized
     # address: the raw value carries the Thumb bit that selects the mode.

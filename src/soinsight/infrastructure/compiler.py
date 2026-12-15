@@ -67,7 +67,6 @@ def identify(
 ) -> tuple[ToolchainHit, ...]:
     """Match compiler evidence against the toolchain fingerprint table."""
     hits: list[ToolchainHit] = []
-    symbol_pool = frozenset(symbol_names)
 
     for fingerprint in _TOOLCHAINS:
         evidence: list[ToolchainEvidence] = []

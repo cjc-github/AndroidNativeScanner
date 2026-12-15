@@ -3,8 +3,6 @@
 import json
 from pathlib import Path
 
-import pytest
-
 from soinsight.analyzers.symbols import BasicSymbolsAnalyzer
 from soinsight.core.analyzer import AnalysisContext
 from soinsight.core.models import AnalysisStatus, AnalysisTarget

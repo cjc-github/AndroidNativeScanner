@@ -124,7 +124,6 @@ class ThreeLevelTests(unittest.TestCase):
     # ---------- 任务 + 实例 ----------
     def test_same_name_task_appends_runs(self):
         project = self._mk_project("实例项目")
-        name = urllib.parse.quote("回归任务")
         # 第一次运行
         with mock.patch.object(console, "_run_analysis", return_value=fake_envelope()):
             with console._db_conn():

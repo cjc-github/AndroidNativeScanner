@@ -65,7 +65,6 @@ def identify(
 ) -> LibraryReport:
     """Match link-level evidence against the library fingerprint table."""
     hits: list[LibraryHit] = []
-    string_pool = frozenset(string_values)
     needed_pool = frozenset(needed)
     if soname:
         needed_pool = needed_pool | {soname}

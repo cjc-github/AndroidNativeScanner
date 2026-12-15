@@ -175,18 +175,6 @@ def _enc_a64_bl() -> bytes:
     return struct.pack("<I", 0x94000000)
 
 
-def _enc_arm_movt(rd: int, imm: int) -> bytes:
-    """Encode an ARM ``movt rd, #imm`` (upper 16-bit half immediate)."""
-    return struct.pack(
-        "<I",
-        0xE3400000
-        | (((imm >> 12) & 0xF) << 16)
-        | (rd << 12)
-        | (((imm >> 8) & 0xF) << 8)
-        | (imm & 0xFF),
-    )
-
-
 def _enc_a64_ldr(rt: int, rn: int, imm: int) -> bytes:
     """Encode an AArch64 ``ldr xt, [xn, #imm]`` instruction."""
     return struct.pack("<I", 0xF9400000 | (imm << 10) | (rn << 5) | rt)
