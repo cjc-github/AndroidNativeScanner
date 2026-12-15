@@ -137,9 +137,10 @@ class WebConsoleTests(unittest.TestCase):
         result = payload["result"]["results"]["basic.file"]["data"]
         self.assertEqual(result["size"], len(blob))
 
-    def _create_project(self, name: str = "Demo") -> dict:
+    def _create_project(self, name: str = "Demo", version: str = "v1.0") -> dict:
         request = urllib.request.Request(
-            f"{self.base}/api/projects?name=" + urllib.parse.quote(name),
+            f"{self.base}/api/projects?name=" + urllib.parse.quote(name)
+            + "&version=" + urllib.parse.quote(version),
             data=b"",
             method="POST",
         )
@@ -261,12 +262,14 @@ class WebConsoleTests(unittest.TestCase):
         self.assertEqual(payload["task"]["description"], "编辑后的描述")
 
     def test_project_can_be_renamed_and_redescribed(self):
-        project = self._create_project("旧名")
+        project = self._create_project("旧名", version="v1.0")
+        self.assertEqual(project["version"], "v1.0")
 
         request = urllib.request.Request(
             f"{self.base}/api/projects/{project['id']}"
             + "?name=" + urllib.parse.quote("新名")
-            + "&description=" + urllib.parse.quote("新描述"),
+            + "&description=" + urllib.parse.quote("新描述")
+            + "&version=" + urllib.parse.quote("v2.0"),
             data=b"",
             method="PATCH",
         )
@@ -275,6 +278,16 @@ class WebConsoleTests(unittest.TestCase):
         self.assertTrue(payload["ok"], payload.get("error"))
         self.assertEqual(payload["project"]["name"], "新名")
         self.assertEqual(payload["project"]["description"], "新描述")
+        self.assertEqual(payload["project"]["version"], "v2.0")
+
+        request = urllib.request.Request(
+            f"{self.base}/api/projects?name=" + urllib.parse.quote("无版本"),
+            data=b"",
+            method="POST",
+        )
+        with self.assertRaises(urllib.error.HTTPError) as raised:
+            urllib.request.urlopen(request, timeout=10)
+        self.assertEqual(raised.exception.code, 400)
 
         # 项目不存在时返回 404
         request = urllib.request.Request(

@@ -34,6 +34,7 @@ export interface EditTarget {
   id: number;
   name: string;
   description?: string;
+  version?: string;
 }
 
 export interface PresetModalState {
@@ -175,10 +176,10 @@ interface ConsoleStore {
 
   openProjectModal: () => void;
   closeProjectModal: () => void;
-  createProject: (name: string, description: string) => Promise<void>;
+  createProject: (name: string, description: string, version: string) => Promise<void>;
   openEditModal: (kind: "project" | "task", obj: Project | Task) => void;
   closeEditModal: () => void;
-  saveEdit: (name: string, description: string) => Promise<void>;
+  saveEdit: (name: string, description: string, version?: string) => Promise<void>;
   requestDeleteProject: (project: Project) => void;
   requestDeleteTask: (task: Task) => void;
 
@@ -882,10 +883,12 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   /* ---------- project / task CRUD ---------- */
 
   const createProject = useCallback(
-    async (name: string, description: string) => {
+    async (name: string, description: string, version: string) => {
       try {
         const data = await apiFetch(
-          "/api/projects?name=" + encodeURIComponent(name) + "&description=" + encodeURIComponent(description),
+          "/api/projects?name=" + encodeURIComponent(name) +
+            "&description=" + encodeURIComponent(description) +
+            "&version=" + encodeURIComponent(version),
           { method: "POST" }
         ).then(readJson<{ ok?: boolean; error?: string; project: Project }>);
         if (!data || !data.ok) throw new Error((data && data.error) || "创建项目失败");
@@ -901,26 +904,36 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   );
 
   const openEditModal = useCallback((kind: "project" | "task", obj: Project | Task) => {
-    setEditTarget({ kind, id: obj.id, name: obj.name, description: obj.description || "" });
+    setEditTarget({
+      kind,
+      id: obj.id,
+      name: obj.name,
+      description: obj.description || "",
+      version: kind === "project" ? String((obj as Project).version || "") : undefined,
+    });
   }, []);
 
   const closeEditModal = useCallback(() => setEditTarget(null), []);
 
   const saveEdit = useCallback(
-    async (name: string, description: string) => {
+    async (name: string, description: string, version?: string) => {
       const targetEdit = editTarget;
       if (!targetEdit) return;
       try {
         const base = targetEdit.kind === "project" ? "/api/projects/" : "/api/tasks/";
-        const data = await apiFetch(
+        let url =
           base +
-            targetEdit.id +
-            "?name=" +
-            encodeURIComponent(name) +
-            "&description=" +
-            encodeURIComponent(description),
-          { method: "PATCH" }
-        ).then(readJson<{ ok?: boolean; error?: string }>);
+          targetEdit.id +
+          "?name=" +
+          encodeURIComponent(name) +
+          "&description=" +
+          encodeURIComponent(description);
+        if (targetEdit.kind === "project") {
+          url += "&version=" + encodeURIComponent(version || "");
+        }
+        const data = await apiFetch(url, { method: "PATCH" }).then(
+          readJson<{ ok?: boolean; error?: string }>
+        );
         if (!data || !data.ok) throw new Error((data && data.error) || "保存失败");
         setEditTarget(null);
         showSuccess(targetEdit.kind === "project" ? "项目已保存" : "任务已保存");

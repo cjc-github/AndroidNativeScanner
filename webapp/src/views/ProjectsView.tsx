@@ -56,7 +56,8 @@ export function ProjectsView() {
     ? s.projects.filter(
         (p) =>
           (p.name || "").toLowerCase().indexOf(q) >= 0 ||
-          (p.description || "").toLowerCase().indexOf(q) >= 0
+          (p.description || "").toLowerCase().indexOf(q) >= 0 ||
+          (p.version || "").toLowerCase().indexOf(q) >= 0
       )
     : s.projects;
   const page = clampPage(s.projectPage, all.length, PAGE_SIZE);
@@ -140,6 +141,7 @@ export function ProjectsView() {
                 <thead>
                   <tr>
                     <th>项目名称</th>
+                    <th>版本</th>
                     <th className="c-desc">描述</th>
                     <th>创建时间</th>
                     <th style={{ textAlign: "right" }}>操作</th>
@@ -159,6 +161,7 @@ export function ProjectsView() {
                         </button>
                         <div className="cell-sub">{p.task_count} 个任务</div>
                       </td>
+                      <td>{p.version || "—"}</td>
                       <td className="c-desc">
                         <div className="cell-desc clamp-2" title={p.description}>
                           {p.description ? p.description : <span className="cell-sub">（无描述）</span>}

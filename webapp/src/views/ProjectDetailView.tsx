@@ -426,6 +426,7 @@ export function ProjectDetailView() {
             <span className="chip">{project.task_count} 个任务</span>
           </div>
           <div className="pb-meta">
+            {project.version ? "版本 " + project.version + "　·　" : ""}
             {project.description || "（暂无描述）"}　·　创建于 {fmtEpoch(project.created_at)}
           </div>
         </div>
@@ -579,6 +580,10 @@ export function ProjectDetailView() {
               项目概览
             </h3>
             <ul className="side-stat-list">
+              <li>
+                <span className="ssk">版本</span>
+                <span className="ssv">{project.version || "—"}</span>
+              </li>
               <li>
                 <span className="ssk">任务</span>
                 <span className="ssv">{tasks.length}</span>

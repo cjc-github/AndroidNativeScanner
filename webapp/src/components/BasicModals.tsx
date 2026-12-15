@@ -6,11 +6,13 @@ export function ProjectModal() {
   const s = useConsole();
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+  const [version, setVersion] = useState("");
 
   useEffect(() => {
     if (s.projectModalOpen) {
       setName("");
       setDesc("");
+      setVersion("");
     }
   }, [s.projectModalOpen]);
 
@@ -20,7 +22,16 @@ export function ProjectModal() {
       s.showError("请输入项目名称");
       return;
     }
-    void s.createProject(trimmed, desc.trim());
+    const trimmedVersion = version.trim();
+    if (!trimmedVersion) {
+      s.showError("请输入项目版本");
+      return;
+    }
+    if (trimmedVersion.length > 10) {
+      s.showError("项目版本最长 10 个字符");
+      return;
+    }
+    void s.createProject(trimmed, desc.trim(), trimmedVersion);
   };
 
   return (
@@ -42,6 +53,20 @@ export function ProjectModal() {
           spellCheck={false}
           value={name}
           onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") create();
+          }}
+        />
+        <label className="form-label" htmlFor="project-modal-version" style={{ marginTop: 14 }}>
+          项目版本 <span className="req">*</span>
+        </label>
+        <input
+          id="project-modal-version"
+          placeholder="最长 10 个字符，如 v1.0"
+          spellCheck={false}
+          maxLength={10}
+          value={version}
+          onChange={(e) => setVersion(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") create();
           }}
@@ -73,11 +98,13 @@ export function EditModal() {
   const s = useConsole();
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+  const [version, setVersion] = useState("");
 
   useEffect(() => {
     if (s.editTarget) {
       setName(s.editTarget.name || "");
       setDesc(s.editTarget.description || "");
+      setVersion(s.editTarget.version || "");
     }
   }, [s.editTarget]);
 
@@ -88,7 +115,16 @@ export function EditModal() {
       s.showError("名称不能为空");
       return;
     }
-    void s.saveEdit(trimmed, desc.trim());
+    const trimmedVersion = version.trim();
+    if (isProject && !trimmedVersion) {
+      s.showError("请输入项目版本");
+      return;
+    }
+    if (isProject && trimmedVersion.length > 10) {
+      s.showError("项目版本最长 10 个字符");
+      return;
+    }
+    void s.saveEdit(trimmed, desc.trim(), isProject ? trimmedVersion : undefined);
   };
 
   return (
@@ -113,6 +149,24 @@ export function EditModal() {
             if (e.key === "Enter") save();
           }}
         />
+        {isProject && (
+          <>
+            <label className="form-label" htmlFor="edit-modal-version" style={{ marginTop: 14 }}>
+              项目版本 <span className="req">*</span>
+            </label>
+            <input
+              id="edit-modal-version"
+              placeholder="最长 10 个字符，如 v1.0"
+              spellCheck={false}
+              maxLength={10}
+              value={version}
+              onChange={(e) => setVersion(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") save();
+              }}
+            />
+          </>
+        )}
         <label className="form-label" htmlFor="edit-modal-desc" style={{ marginTop: 14 }}>
           {isProject ? "项目描述" : "任务描述"}
         </label>

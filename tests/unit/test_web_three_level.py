@@ -71,14 +71,18 @@ class ThreeLevelTests(unittest.TestCase):
     def _delete(self, path):
         return self._json(path, "DELETE")
 
-    def _mk_project(self, name):
-        return self._post("/api/projects?name=" + urllib.parse.quote(name))["project"]
+    def _mk_project(self, name, version="v1"):
+        return self._post(
+            "/api/projects?name=" + urllib.parse.quote(name)
+            + "&version=" + urllib.parse.quote(version)
+        )["project"]
 
     # ---------- 项目名唯一 ----------
     def test_duplicate_project_name_is_rejected(self):
         self._mk_project("唯一项目")
         request = urllib.request.Request(
-            self.base + "/api/projects?name=" + urllib.parse.quote("唯一项目"),
+            self.base + "/api/projects?name=" + urllib.parse.quote("唯一项目")
+            + "&version=v1",
             data=b"", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as raised:
             urllib.request.urlopen(request, timeout=10)
@@ -101,6 +105,49 @@ class ThreeLevelTests(unittest.TestCase):
         payload = self._patch(f"/api/projects/{p['id']}?name=" + urllib.parse.quote("自名项目"))
         self.assertTrue(payload["ok"])
 
+    # ---------- 项目版本 ----------
+    def test_project_version_is_created_edited_and_limited(self):
+        created = self._post(
+            "/api/projects?name=" + urllib.parse.quote("版本项目")
+            + "&version=" + urllib.parse.quote("1234567890")
+        )["project"]
+        self.assertEqual(created["version"], "1234567890")
+
+        updated = self._patch(
+            f"/api/projects/{created['id']}?version=" + urllib.parse.quote("v2.0")
+        )["project"]
+        self.assertEqual(updated["version"], "v2.0")
+
+        # 缺省 version 保持原样
+        renamed = self._patch(
+            f"/api/projects/{created['id']}?name=" + urllib.parse.quote("版本项目2")
+        )["project"]
+        self.assertEqual(renamed["version"], "v2.0")
+
+        for method, path in (
+            ("POST", "/api/projects?name=" + urllib.parse.quote("超长版本") + "&version=" + urllib.parse.quote("12345678901")),
+            ("PATCH", f"/api/projects/{created['id']}?version=" + urllib.parse.quote("12345678901")),
+        ):
+            request = urllib.request.Request(self.base + path, data=b"", method=method)
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request, timeout=10)
+            self.assertEqual(raised.exception.code, 400)
+            payload = json.loads(raised.exception.read().decode("utf-8"))
+            self.assertIn("10", payload["error"])
+
+    def test_project_version_is_required(self):
+        project = self._mk_project("必填版本校验")
+        for method, path in (
+            ("POST", "/api/projects?name=" + urllib.parse.quote("缺版本项目")),
+            ("PATCH", f"/api/projects/{project['id']}?version="),
+        ):
+            request = urllib.request.Request(self.base + path, data=b"", method=method)
+            with self.assertRaises(urllib.error.HTTPError) as raised:
+                urllib.request.urlopen(request, timeout=10)
+            self.assertEqual(raised.exception.code, 400)
+            payload = json.loads(raised.exception.read().decode("utf-8"))
+            self.assertIn("不能为空", payload["error"])
+
     # ---------- 迁移：旧库重名自动加后缀 ----------
     def test_migration_renames_legacy_duplicates(self):
         legacy = Path(self._tmp.name) / "legacy.db"
@@ -118,8 +165,9 @@ class ThreeLevelTests(unittest.TestCase):
         conn.commit(); conn.close()
         with mock.patch.object(console, "DB_PATH", legacy):
             with console._db_conn() as conn2:
-                names = [r["name"] for r in conn2.execute("SELECT name FROM projects ORDER BY id")]
-        self.assertEqual(names, ["重名项目", "重名项目 #2"])
+                rows = conn2.execute("SELECT name, version FROM projects ORDER BY id").fetchall()
+        self.assertEqual([r["name"] for r in rows], ["重名项目", "重名项目 #2"])
+        self.assertEqual([r["version"] for r in rows], ["", ""])
 
     # ---------- 任务 + 实例 ----------
     def test_same_name_task_appends_runs(self):

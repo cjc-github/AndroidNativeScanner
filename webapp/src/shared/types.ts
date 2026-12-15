@@ -37,6 +37,7 @@ export interface Project {
   id: number;
   name: string;
   description: string;
+  version: string;
   created_at: number;
   task_count: number;
   [key: string]: unknown;

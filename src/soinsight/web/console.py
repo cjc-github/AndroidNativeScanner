@@ -29,8 +29,8 @@ API::
     PATCH /api/presets/<id> 编辑一个预置分析脚本（改名/改模式/改能力）
     DELETE /api/presets/<id>  删除一个预置分析脚本
     GET  /api/projects      项目列表（含每个项目的任务数）
-    POST /api/projects      创建项目：?name=xxx&description=xxx
-    PATCH /api/projects/<id>  编辑项目名称/描述
+    POST /api/projects      创建项目：?name=xxx&description=xxx&version=xxx（版本必填，最长 10 字符）
+    PATCH /api/projects/<id>  编辑项目名称/描述/版本（版本提供时不能为空）
     DELETE /api/projects/<id>  删除项目及其全部任务
     GET  /api/overview      总览聚合：项目/任务/成功率、严重级别分布、
                             近 14 天趋势、最近失败与每项目最近扫描时间
@@ -137,6 +137,7 @@ PRESETS_DIR = Path(
     os.environ.get("SOINSIGHT_WEB_PRESETS") or (REPO_ROOT / ".soinsight" / "presets")
 )
 MAX_PRESETS_KEPT = 200
+MAX_PROJECT_VERSION_LEN = 10
 _PRESET_NAME_RE = re.compile(r"^[\w][\w .\-]{0,59}$")
 
 _SCHEMA = """
@@ -144,6 +145,7 @@ CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -221,6 +223,7 @@ def _db_conn():
 # 早期版本建库时 tasks 表还没有 description 列（任务描述）。
 # CREATE TABLE IF NOT EXISTS 不会给已存在的表补列，所以单独做一次轻量迁移。
 _MIGRATIONS = (
+    ("projects", "version", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "description", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "severity_counts", "TEXT NOT NULL DEFAULT ''"),
     ("tasks", "error_message", "TEXT NOT NULL DEFAULT ''"),
@@ -268,6 +271,7 @@ def _migrate_projects_unique_name(conn) -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '',
+                version TEXT NOT NULL DEFAULT '',
                 created_at REAL NOT NULL,
                 updated_at REAL NOT NULL
             )
@@ -276,8 +280,8 @@ def _migrate_projects_unique_name(conn) -> None:
         if rows:
             # 先按新名字写满临时表，再原表换名，避免中途出现无约束状态
             conn.execute(
-                "INSERT INTO projects_new(id, name, description, created_at, updated_at) "
-                "SELECT id, name, description, created_at, updated_at FROM projects"
+                "INSERT INTO projects_new(id, name, description, version, created_at, updated_at) "
+                "SELECT id, name, description, version, created_at, updated_at FROM projects"
             )
         for new_name, pid in renames:
             conn.execute("UPDATE projects_new SET name = ? WHERE id = ?", (new_name, pid))
@@ -374,6 +378,15 @@ def _legacy_result_parts(row) -> tuple[dict[str, int], str]:
     )
 
 
+def _normalize_project_version(value: str | None) -> str:
+    version = (value or "").strip()
+    if not version:
+        raise ValueError("项目版本不能为空")
+    if len(version) > MAX_PROJECT_VERSION_LEN:
+        raise ValueError(f"项目版本最长 {MAX_PROJECT_VERSION_LEN} 个字符")
+    return version
+
+
 def _project_dict(conn, row) -> dict:
     task_count = row["task_count"] if "task_count" in row.keys() else conn.execute(
         "SELECT COUNT(*) FROM tasks WHERE project_id = ?", (row["id"],)
@@ -382,14 +395,18 @@ def _project_dict(conn, row) -> dict:
         "id": row["id"],
         "name": row["name"],
         "description": row["description"],
+        "version": row["version"] if "version" in row.keys() else "",
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "task_count": task_count,
     }
 
 
-def _create_project(name: str, description: str = "") -> dict | None:
+def _create_project(
+    name: str, description: str = "", version: str = ""
+) -> dict | None:
     """创建项目。名称是唯一标识，重名直接拒绝（DUP_PROJECT_NAME）。"""
+    normalized_version = _normalize_project_version(version)
     now = time.time()
     with _db_conn() as conn:
         clash = conn.execute(
@@ -398,8 +415,9 @@ def _create_project(name: str, description: str = "") -> dict | None:
         if clash is not None:
             return None
         cursor = conn.execute(
-            "INSERT INTO projects(name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (name, description, now, now),
+            "INSERT INTO projects(name, description, version, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (name, description, normalized_version, now, now),
         )
         row = conn.execute(
             "SELECT * FROM projects WHERE id = ?", (cursor.lastrowid,)
@@ -435,8 +453,13 @@ def _delete_project(project_id: int) -> bool:
         return cursor.rowcount > 0
 
 
-def _update_project(project_id: int, name: str | None, description: str | None) -> dict | None:
-    """Update a project's name and/or description. ``None`` means "leave as is"."""
+def _update_project(
+    project_id: int,
+    name: str | None,
+    description: str | None,
+    version: str | None = None,
+) -> dict | None:
+    """Update a project's name/description/version. ``None`` means "leave as is"."""
     with _db_conn() as conn:
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
         if row is None:
@@ -452,9 +475,15 @@ def _update_project(project_id: int, name: str | None, description: str | None) 
         ):
             return None
         new_desc = row["description"] if description is None else description.strip()
+        new_version = (
+            row["version"]
+            if version is None
+            else _normalize_project_version(version)
+        )
         conn.execute(
-            "UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?",
-            (new_name, new_desc, time.time(), project_id),
+            "UPDATE projects SET name = ?, description = ?, version = ?, updated_at = ? "
+            "WHERE id = ?",
+            (new_name, new_desc, new_version, time.time(), project_id),
         )
         row = conn.execute(
             """
@@ -2093,6 +2122,7 @@ def _openapi_spec() -> dict:
                 parameters=[
                     query("name", "项目名称（唯一）", required=True),
                     query("description", "项目描述"),
+                    query("version", "项目版本（必填，最长 10 个字符）", required=True),
                 ],
                 responses={"200": body_response("项目已创建"), "400": error_response, "409": error_response},
             ),
@@ -2102,8 +2132,12 @@ def _openapi_spec() -> dict:
                 "Projects",
                 "编辑项目",
                 "updateProject",
-                parameters=[id_param("project_id", "项目 ID"), *patch_query],
-                responses={"200": body_response("项目已更新"), "404": error_response},
+                parameters=[
+                    id_param("project_id", "项目 ID"),
+                    *patch_query,
+                    query("version", "项目版本（提供时不能为空，最长 10 个字符）；省略保持原样"),
+                ],
+                responses={"200": body_response("项目已更新"), "400": error_response, "404": error_response},
             ),
             "delete": operation(
                 "Projects",
@@ -2606,7 +2640,15 @@ class Handler(BaseHTTPRequestHandler):
                     HTTPStatus.BAD_REQUEST,
                 )
                 return
-            project = _create_project(name, params.get("description", "").strip())
+            try:
+                project = _create_project(
+                    name,
+                    params.get("description", "").strip(),
+                    params.get("version", ""),
+                )
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
             if project is None:
                 self._send_json(
                     {"ok": False, "error": f"项目名称「{name}」已存在，请换一个名字"},
@@ -2980,7 +3022,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_PATCH(self) -> None:  # noqa: N802 - stdlib name
         """改名/改描述（项目、任务）或编辑预置脚本的内容。"""
         parsed = urlparse(self.path)
-        params = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+        params = {
+            key: values[0]
+            for key, values in parse_qs(parsed.query, keep_blank_values=True).items()
+        }
         project_match = _PROJECT_ITEM_ROUTE.fullmatch(parsed.path)
         task_match = _TASK_ROUTE.fullmatch(parsed.path)
         preset_match = _PRESET_ROUTE.fullmatch(parsed.path)
@@ -2993,9 +3038,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         # PATCH 只读 query string；先排空可能存在的请求体，保持 keep-alive 同步。
         self._discard_body()
-        # name / description 缺省表示"保持原样"，空字符串表示"清空描述"
+        # name / description / version 缺省表示"保持原样"；描述可传空串清空，版本提供时不能为空
         name = params["name"] if "name" in params else None
         description = params["description"] if "description" in params else None
+        project_version = params["version"] if "version" in params else None
         mode = params["mode"] if "mode" in params else None
         capabilities = (
             tuple(
@@ -3008,7 +3054,13 @@ class Handler(BaseHTTPRequestHandler):
         )
         modules = params.get("modules") if "modules" in params else None
         if project_match:
-            updated = _update_project(int(project_match.group(1)), name, description)
+            try:
+                updated = _update_project(
+                    int(project_match.group(1)), name, description, project_version
+                )
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
             if updated is None:
                 self._send_json(
                     {"ok": False, "error": "项目不存在或名称已被占用"},
