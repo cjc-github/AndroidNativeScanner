@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOInsight API 文档</title>
+<style>
+:root {
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1f2328;
+  --muted: #656d76;
+  --border: #d0d7de;
+  --accent: #2563eb;
+  --get: #1a7f37;
+  --post: #0969da;
+  --patch: #9a6700;
+  --delete: #cf222e;
+  --code-bg: #f3f4f6;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+header {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  padding: 24px 32px;
+}
+header h1 { margin: 0 0 4px; font-size: 22px; }
+header p { margin: 4px 0; color: var(--muted); }
+header a { color: var(--accent); text-decoration: none; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 20px 64px; }
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.toolbar input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  background: var(--panel);
+}
+.tag-group { margin-bottom: 28px; }
+.tag-group h2 { font-size: 16px; margin: 0 0 12px; }
+.op {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+.op summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.op summary::-webkit-details-marker { display: none; }
+.method {
+  display: inline-block;
+  min-width: 64px;
+  text-align: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.method.get { background: var(--get); }
+.method.post { background: var(--post); }
+.method.patch { background: var(--patch); }
+.method.delete { background: var(--delete); }
+.path { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+.summary { color: var(--muted); margin-left: auto; text-align: right; }
+.op-body { border-top: 1px solid var(--border); padding: 14px 16px; }
+.op-body h3 { font-size: 13px; margin: 16px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.op-body h3:first-child { margin-top: 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; }
+code {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.resp { display: flex; gap: 10px; padding: 4px 0; }
+.resp code { min-width: 48px; text-align: center; }
+.error { color: var(--delete); }
+.loading { color: var(--muted); padding: 32px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">SOInsight API 文档</h1>
+  <p id="meta">加载中…</p>
+  <p><a href="/api/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a> · <a href="/">返回控制台</a></p>
+</header>
+<main>
+  <div class="toolbar">
+    <input id="filter" type="search" placeholder="筛选接口路径、方法或说明…">
+  </div>
+  <div id="content"><div class="loading">正在读取 /api/openapi.json …</div></div>
+</main>
+<script>
+const esc = (value) => String(value == null ? "" : value)
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;");
+
+const schemaText = (schema) => {
+  if (!schema) return "";
+  if (schema.$ref) return schema.$ref.split("/").pop();
+  if (schema.type === "array") return "array<" + schemaText(schema.items) + ">";
+  let text = schema.type || "object";
+  if (schema.format) text += " (" + schema.format + ")";
+  if (schema.enum) text += " · " + schema.enum.join(" | ");
+  if (schema.default !== undefined) text += " · 默认 " + schema.default;
+  if (schema.pattern) text += " · " + schema.pattern;
+  return text;
+};
+
+const paramRows = (params) => {
+  if (!params || !params.length) return "";
+  return `<h3>参数</h3><table><thead><tr><th>位置</th><th>名称</th><th>必填</th><th>类型</th><th>说明</th></tr></thead><tbody>` +
+    params.map((p) => `<tr>
+      <td>${esc(p.in)}</td>
+      <td><code>${esc(p.name)}</code></td>
+      <td>${p.required ? "是" : "否"}</td>
+      <td>${esc(schemaText(p.schema))}</td>
+      <td>${esc(p.description || "")}</td>
+    </tr>`).join("") + "</tbody></table>";
+};
+
+const bodySection = (body) => {
+  if (!body) return "";
+  const types = Object.keys(body.content || {}).map((key) => {
+    const schema = (body.content[key] || {}).schema || {};
+    return `<code>${esc(key)}</code> ${esc(schemaText(schema))}`;
+  }).join("<br>");
+  return `<h3>请求体</h3><div>${types}</div>` +
+    (body.description ? `<div style="color:var(--muted);margin-top:4px">${esc(body.description)}</div>` : "");
+};
+
+const responseSection = (responses) => {
+  const entries = Object.entries(responses || {});
+  if (!entries.length) return "";
+  return `<h3>响应</h3>` + entries.map(([code, resp]) => {
+    const cls = Number(code) >= 400 ? " class=\"error\"" : "";
+    return `<div class="resp"><code${cls}>${esc(code)}</code><span>${esc(resp.description || "")}</span></div>`;
+  }).join("");
+};
+
+const render = (spec, keyword) => {
+  const groups = new Map();
+  const needle = keyword.trim().toLowerCase();
+  for (const [path, methods] of Object.entries(spec.paths || {})) {
+    for (const [method, op] of Object.entries(methods)) {
+      const haystack = [path, method, op.summary, op.description, ...(op.tags || [])].join(" ").toLowerCase();
+      if (needle && !haystack.includes(needle)) continue;
+      const tag = (op.tags && op.tags[0]) || "其他";
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag).push({ path, method, op });
+    }
+  }
+  const content = document.getElementById("content");
+  if (!groups.size) {
+    content.innerHTML = `<div class="loading">没有匹配的接口</div>`;
+    return;
+  }
+  content.innerHTML = [...groups.entries()].map(([tag, items]) => `
+    <section class="tag-group">
+      <h2>${esc(tag)}</h2>
+      ${items.map(({ path, method, op }) => `
+        <details class="op">
+          <summary>
+            <span class="method ${esc(method.toLowerCase())}">${esc(method.toUpperCase())}</span>
+            <span class="path">${esc(path)}</span>
+            <span class="summary">${esc(op.summary || "")}</span>
+          </summary>
+          <div class="op-body">
+            ${op.description ? `<p>${esc(op.description)}</p>` : ""}
+            ${paramRows(op.parameters)}
+            ${bodySection(op.requestBody)}
+            ${responseSection(op.responses)}
+          </div>
+        </details>
+      `).join("")}
+    </section>
+  `).join("");
+};
+
+let spec = null;
+fetch("/api/openapi.json", { cache: "no-store" })
+  .then((resp) => {
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    return resp.json();
+  })
+  .then((data) => {
+    spec = data;
+    const info = data.info || {};
+    document.getElementById("title").textContent = info.title || "SOInsight API 文档";
+    document.getElementById("meta").textContent = "版本 " + (info.version || "-") + " · OpenAPI " + (data.openapi || "-") + (info.description ? " · " + info.description : "");
+    render(spec, "");
+    document.getElementById("filter").addEventListener("input", (event) => render(spec, event.target.value));
+  })
+  .catch((err) => {
+    document.getElementById("content").innerHTML = `<div class="loading">加载失败：${esc(err.message)}</div>`;
+  });
+</script>
+</body>
+</html>

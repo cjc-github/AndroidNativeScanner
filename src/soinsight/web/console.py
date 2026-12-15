@@ -18,22 +18,31 @@ PyYAML 的解释器，产品目录会加载失败。Windows 用户也可直接�
 
 API::
 
+    GET  /api/openapi.json  OpenAPI 3.0 接口描述（机器可读）
+    GET  /api/docs          交互式 API 文档页（读取 /api/openapi.json 渲染）
     GET  /api/health        服务与运行环境状态（版本、Python、已注册 Analyzer）
     GET  /api/modules       产品能力目录（42 项能力及各自实现状态）
     GET  /api/samples       in/ 目录下的验证样本列表（只读）
     GET  /api/presets       预置分析脚本列表（.soinsight/presets/*.json）
     POST /api/presets       保存一个预置分析脚本：?name=xxx&mode=multi|scan
                              &capabilities=basic.elf,basic.symbols
+    PATCH /api/presets/<id> 编辑一个预置分析脚本（改名/改模式/改能力）
     DELETE /api/presets/<id>  删除一个预置分析脚本
     GET  /api/projects      项目列表（含每个项目的任务数）
     POST /api/projects      创建项目：?name=xxx&description=xxx
+    PATCH /api/projects/<id>  编辑项目名称/描述
     DELETE /api/projects/<id>  删除项目及其全部任务
     GET  /api/overview      总览聚合：项目/任务/成功率、严重级别分布、
                             近 14 天趋势、最近失败与每项目最近扫描时间
     GET  /api/tasks         全量任务列表（跨项目）
     GET  /api/projects/<id>/tasks  某项目下的任务列表
     GET  /api/tasks/<id>    任务详情（含完整分析结果 result）
+    PATCH /api/tasks/<id>   编辑任务名称/描述/分析项配置
     DELETE /api/tasks/<id>  删除单个任务
+    GET  /api/tasks/<id>/runs  某任务的运行实例列表
+    POST /api/tasks/<id>/run   按任务已有配置异步重跑，返回新建的运行实例
+    GET  /api/task-runs/<id>   运行实例详情（含完整分析结果）
+    DELETE /api/task-runs/<id> 删除单个运行实例
     POST /api/analyze      执行一次分析，查询参数：
                              mode=single&capability=basic.elf   单能力
                              mode=multi&capabilities=basic.elf,basic.symbols   多选能力
@@ -55,6 +64,7 @@ API::
                            duration_ms, command, payload}。
     POST /api/cancel       终止正在运行的 /api/analyze 子进程，返回
                            {ok, cancelled}；没有在跑的任务时 cancelled=false。
+    GET  /api/report?name=xxx  按文件名下载服务端保存的分析报告 JSON。
 """
 
 from __future__ import annotations
@@ -1904,6 +1914,391 @@ _TASK_RUN_ACTION_ROUTE = re.compile(r"/api/tasks/(\d+)/run")
 _TASK_RUN_ROUTE = re.compile(r"/api/task-runs/(\d+)")
 _PRESET_ROUTE = re.compile(r"/api/presets/([A-Za-z0-9._-]{1,80})")
 
+_API_DOCS_FILE = "api-docs.html"
+
+
+def _openapi_spec() -> dict:
+    """OpenAPI 3.0 description of every console HTTP endpoint."""
+
+    def body_response(description: str) -> dict:
+        return {
+            "description": description,
+            "content": {
+                "application/json": {
+                    "schema": {"type": "object", "additionalProperties": True}
+                }
+            },
+        }
+
+    error_response = {
+        "description": "请求错误",
+        "content": {
+            "application/json": {
+                "schema": {"$ref": "#/components/schemas/Error"}
+            }
+        },
+    }
+
+    def query(name: str, description: str, schema: dict | None = None, required: bool = False) -> dict:
+        return {
+            "name": name,
+            "in": "query",
+            "required": required,
+            "description": description,
+            "schema": schema or {"type": "string"},
+        }
+
+    def path_param(name: str, description: str, schema: dict | None = None) -> dict:
+        return {
+            "name": name,
+            "in": "path",
+            "required": True,
+            "description": description,
+            "schema": schema or {"type": "string"},
+        }
+
+    def operation(
+        tag: str,
+        summary: str,
+        operation_id: str,
+        *,
+        description: str | None = None,
+        parameters: list[dict] | None = None,
+        request_body: dict | None = None,
+        responses: dict | None = None,
+    ) -> dict:
+        item: dict = {
+            "tags": [tag],
+            "summary": summary,
+            "operationId": operation_id,
+            "responses": responses or {"200": body_response("成功")},
+        }
+        if description:
+            item["description"] = description
+        if parameters:
+            item["parameters"] = parameters
+        if request_body:
+            item["requestBody"] = request_body
+        return item
+
+    id_param = lambda name, label: path_param(name, label, {"type": "integer", "minimum": 1})
+
+    analyze_params = [
+        query("mode", "分析模式", {"type": "string", "enum": ["single", "multi", "scan"], "default": "single"}),
+        query("capability", "单能力模式下的能力 ID（mode=single）"),
+        query("capabilities", "多能力模式下的能力 ID 列表，逗号分隔（mode=multi）"),
+        query("modules", "组合扫描的模块列表，逗号分隔（mode=scan，默认 basic,advanced,security）"),
+        query("project_id", "写入数据库时所属项目 ID", {"type": "integer", "minimum": 1}),
+        query("task_name", "任务名称（指定 project_id 时落库）"),
+        query("task_description", "任务描述（指定 project_id 时落库）"),
+        query("path", "服务器上的绝对路径目标（文件或目录）"),
+        query("include", "目录批量展开时的包含通配符，逗号分隔"),
+        query("exclude", "目录批量展开时的排除通配符，逗号分隔"),
+        {
+            "name": "X-Filename",
+            "in": "header",
+            "required": False,
+            "description": "上传目标文件名；与原始请求体字节配合使用（path 与上传二选一）",
+            "schema": {"type": "string"},
+        },
+    ]
+    upload_body = {
+        "required": False,
+        "description": "直接上传目标文件字节（最大 128 MiB），文件名放在 X-Filename 头",
+        "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+        },
+    }
+    patch_query = [
+        query("name", "新名称；省略表示保持原样"),
+        query("description", "新描述；空字符串表示清空"),
+    ]
+
+    paths: dict[str, dict] = {
+        "/api/openapi.json": {
+            "get": operation(
+                "System",
+                "获取 OpenAPI 3.0 接口描述",
+                "getOpenApiSpec",
+                responses={"200": body_response("OpenAPI 文档")},
+            )
+        },
+        "/api/docs": {
+            "get": operation(
+                "System",
+                "打开交互式 API 文档页",
+                "getApiDocs",
+                responses={
+                    "200": {
+                        "description": "HTML 文档页",
+                        "content": {"text/html": {"schema": {"type": "string"}}},
+                    }
+                },
+            )
+        },
+        "/api/health": {
+            "get": operation(
+                "System",
+                "服务与运行环境状态",
+                "getHealth",
+                description="返回版本、Python、平台、仓库根目录、已注册 Analyzer 与超时上限。",
+            )
+        },
+        "/api/modules": {
+            "get": operation("System", "产品能力目录", "getModules")
+        },
+        "/api/samples": {
+            "get": operation("System", "验证样本列表", "getSamples")
+        },
+        "/api/presets": {
+            "get": operation("Presets", "预置分析脚本列表", "listPresets"),
+            "post": operation(
+                "Presets",
+                "保存一个预置分析脚本",
+                "createPreset",
+                parameters=[
+                    query("name", "预置名称", required=True),
+                    query("mode", "保存模式", {"type": "string", "enum": ["multi", "scan"], "default": "multi"}),
+                    query("capabilities", "能力 ID 列表，逗号分隔（mode=multi 时必填）"),
+                ],
+                responses={"200": body_response("预置已保存"), "400": error_response},
+            ),
+        },
+        "/api/presets/{preset_id}": {
+            "patch": operation(
+                "Presets",
+                "编辑一个预置分析脚本",
+                "updatePreset",
+                parameters=[
+                    path_param("preset_id", "预置脚本 ID"),
+                    query("name", "新名称；省略表示保持原样"),
+                    query("mode", "新模式", {"type": "string", "enum": ["multi", "scan"]}),
+                    query("capabilities", "能力 ID 列表，逗号分隔"),
+                ],
+                responses={"200": body_response("预置已更新"), "400": error_response, "404": error_response},
+            ),
+            "delete": operation(
+                "Presets",
+                "删除一个预置分析脚本",
+                "deletePreset",
+                parameters=[path_param("preset_id", "预置脚本 ID")],
+                responses={"200": body_response("已删除"), "404": error_response},
+            ),
+        },
+        "/api/projects": {
+            "get": operation("Projects", "项目列表", "listProjects"),
+            "post": operation(
+                "Projects",
+                "创建项目",
+                "createProject",
+                parameters=[
+                    query("name", "项目名称（唯一）", required=True),
+                    query("description", "项目描述"),
+                ],
+                responses={"200": body_response("项目已创建"), "400": error_response, "409": error_response},
+            ),
+        },
+        "/api/projects/{project_id}": {
+            "patch": operation(
+                "Projects",
+                "编辑项目",
+                "updateProject",
+                parameters=[id_param("project_id", "项目 ID"), *patch_query],
+                responses={"200": body_response("项目已更新"), "404": error_response},
+            ),
+            "delete": operation(
+                "Projects",
+                "删除项目及其全部任务",
+                "deleteProject",
+                parameters=[id_param("project_id", "项目 ID")],
+                responses={"200": body_response("已删除"), "404": error_response},
+            ),
+        },
+        "/api/projects/{project_id}/tasks": {
+            "get": operation(
+                "Projects",
+                "某项目下的任务列表",
+                "listProjectTasks",
+                parameters=[id_param("project_id", "项目 ID")],
+            )
+        },
+        "/api/overview": {
+            "get": operation("System", "总览聚合数据", "getOverview")
+        },
+        "/api/tasks": {
+            "get": operation("Tasks", "全量任务列表", "listTasks")
+        },
+        "/api/tasks/{task_id}": {
+            "get": operation(
+                "Tasks",
+                "任务详情",
+                "getTask",
+                parameters=[id_param("task_id", "任务 ID")],
+                responses={"200": body_response("任务详情"), "404": error_response},
+            ),
+            "patch": operation(
+                "Tasks",
+                "编辑任务名称、描述或分析项配置",
+                "updateTask",
+                parameters=[
+                    id_param("task_id", "任务 ID"),
+                    *patch_query,
+                    query("mode", "分析模式", {"type": "string", "enum": ["single", "multi", "scan"]}),
+                    query("capabilities", "能力 ID 列表，逗号分隔"),
+                    query("modules", "组合扫描的模块列表，逗号分隔"),
+                ],
+                responses={"200": body_response("任务已更新"), "404": error_response},
+            ),
+            "delete": operation(
+                "Tasks",
+                "删除单个任务",
+                "deleteTask",
+                parameters=[id_param("task_id", "任务 ID")],
+                responses={"200": body_response("已删除"), "404": error_response},
+            ),
+        },
+        "/api/tasks/{task_id}/runs": {
+            "get": operation(
+                "Tasks",
+                "某任务的运行实例列表",
+                "listTaskRuns",
+                parameters=[id_param("task_id", "任务 ID")],
+            )
+        },
+        "/api/tasks/{task_id}/run": {
+            "post": operation(
+                "Tasks",
+                "按任务已有配置异步重跑",
+                "rerunTask",
+                parameters=[id_param("task_id", "任务 ID")],
+                responses={
+                    "200": body_response("已创建运行实例"),
+                    "404": error_response,
+                    "409": error_response,
+                    "429": error_response,
+                },
+            )
+        },
+        "/api/task-runs/{run_id}": {
+            "get": operation(
+                "Tasks",
+                "运行实例详情（含完整分析结果）",
+                "getTaskRun",
+                parameters=[id_param("run_id", "运行实例 ID")],
+                responses={"200": body_response("实例详情"), "404": error_response},
+            ),
+            "delete": operation(
+                "Tasks",
+                "删除单个运行实例",
+                "deleteTaskRun",
+                parameters=[id_param("run_id", "运行实例 ID")],
+                responses={"200": body_response("已删除"), "404": error_response},
+            ),
+        },
+        "/api/analyze": {
+            "post": operation(
+                "Analysis",
+                "同步执行一次分析",
+                "analyze",
+                description="单能力 / 多选能力 / 组合扫描三种模式；目标通过 path 指定或直接上传文件字节。",
+                parameters=analyze_params,
+                request_body=upload_body,
+                responses={
+                    "200": body_response("分析结果 {ok, exit_code, command, duration_ms, payload, task?}"),
+                    "400": error_response,
+                },
+            )
+        },
+        "/api/jobs": {
+            "post": operation(
+                "Analysis",
+                "创建后台深度扫描任务",
+                "createJob",
+                description="默认全量能力扫描，进度通过 /api/jobs/{job_id}/log 轮询。",
+                parameters=analyze_params,
+                request_body=upload_body,
+                responses={"200": body_response("后台任务已创建 {ok, job}"), "400": error_response},
+            )
+        },
+        "/api/jobs/{job_id}/log": {
+            "get": operation(
+                "Analysis",
+                "增量获取后台任务日志",
+                "getJobLog",
+                parameters=[
+                    path_param("job_id", "后台任务 ID（12 位十六进制）", {"type": "string", "pattern": "^[0-9a-f]{12}$"}),
+                    query("offset", "已读取的日志行偏移", {"type": "integer", "minimum": 0, "default": 0}),
+                ],
+                responses={"200": body_response("增量日志"), "404": error_response},
+            )
+        },
+        "/api/jobs/{job_id}/result": {
+            "get": operation(
+                "Analysis",
+                "获取后台任务完整结果",
+                "getJobResult",
+                parameters=[
+                    path_param("job_id", "后台任务 ID（12 位十六进制）", {"type": "string", "pattern": "^[0-9a-f]{12}$"})
+                ],
+                responses={"200": body_response("完整 CLI JSON"), "404": error_response, "409": error_response},
+            )
+        },
+        "/api/cancel": {
+            "post": operation(
+                "Analysis",
+                "终止正在运行的同步分析子进程",
+                "cancelAnalysis",
+                responses={"200": body_response("{ok, cancelled}")},
+            )
+        },
+        "/api/report": {
+            "get": operation(
+                "Reports",
+                "下载服务端保存的分析报告 JSON",
+                "downloadReport",
+                parameters=[query("name", "报告文件名", required=True)],
+                responses={
+                    "200": {
+                        "description": "报告文件内容",
+                        "content": {"application/json": {"schema": {"type": "object", "additionalProperties": True}}},
+                    },
+                    "404": error_response,
+                },
+            )
+        },
+    }
+
+    return {
+        "openapi": "3.0.3",
+        "info": {
+            "title": "SOInsight Web Console API",
+            "version": __version__,
+            "description": "SOInsight 本地 Web 控制台 HTTP 接口（仅绑定回环地址，默认端口 8791）。",
+        },
+        "servers": [{"url": "/", "description": "当前控制台服务"}],
+        "tags": [
+            {"name": "System", "description": "服务状态、能力目录与总览"},
+            {"name": "Projects", "description": "项目与项目任务"},
+            {"name": "Tasks", "description": "任务与运行实例"},
+            {"name": "Presets", "description": "预置分析脚本"},
+            {"name": "Analysis", "description": "同步分析与后台深度扫描"},
+            {"name": "Reports", "description": "分析报告下载"},
+        ],
+        "paths": paths,
+        "components": {
+            "schemas": {
+                "Error": {
+                    "type": "object",
+                    "required": ["ok", "error"],
+                    "properties": {
+                        "ok": {"type": "boolean", "enum": [False]},
+                        "error": {"type": "string", "description": "错误说明"},
+                    },
+                }
+            }
+        },
+    }
+
 
 def _safe_int(value: str | None) -> tuple[int, bool]:
     try:
@@ -2073,6 +2468,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(HTTPStatus.NO_CONTENT)
             self.send_header("Content-Length", "0")
             self.end_headers()
+        elif route == "/api/openapi.json":
+            self._send_json(_openapi_spec())
+        elif route in ("/api/docs", "/api/docs/"):
+            self._serve_static("/" + _API_DOCS_FILE)
         elif route == "/api/health":
             self._send_json(self._health_payload())
         elif route == "/api/modules":

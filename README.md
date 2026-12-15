@@ -153,6 +153,7 @@ npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 - 结果 JSON 由服务端存到 `reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
 - `src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要；
 - `soinsight web` 与 `web/server.py` 是同一个控制台的两个入口，功能完全一致。
+- 接口文档：启动后访问 `http://127.0.0.1:8791/api/docs`（OpenAPI 3.0 JSON 见 `/api/openapi.json`）。
 
 ## 当前仓库结构
 
