@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConsole } from "../state";
 import { KV, Pager, type KVRow } from "../components/common";
 import {
@@ -92,9 +92,9 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
     const capList = cur.capabilities || [];
     const modeText =
       cur.mode === "scan"
-        ? "组合扫描（basic + advanced + security）"
+        ? "全量分析（basic + advanced + security）"
         : capList.length
-        ? capList.join(", ")
+        ? "自定义分析项：" + capList.join(", ")
         : cur.modules || "—";
     rows.push(["实例", "第 " + cur.seq + " 次运行" + (cur.status === "success" ? "（成功）" : cur.status === "running" ? "（运行中）" : "（失败）")]);
     rows.push(["分析项", modeText]);
@@ -1070,6 +1070,35 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
     : "summary";
   const tabOrder = ["summary", ...ids, "raw"];
   const tabsRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const panelsRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    if (!layout) return;
+    const stage = layout.closest(".stage");
+    const fit = () => {
+      if (window.matchMedia("(max-width: 860px)").matches) {
+        layout.classList.remove("is-fitted");
+        layout.style.removeProperty("height");
+        stage?.classList.remove("has-fitted-results");
+        return;
+      }
+      const footer = document.querySelector("footer");
+      const footerHeight = footer ? footer.getBoundingClientRect().height : 0;
+      const top = layout.getBoundingClientRect().top;
+      const available = Math.max(320, Math.floor(window.innerHeight - top - footerHeight - 16));
+      layout.style.height = available + "px";
+      layout.classList.add("is-fitted");
+      stage?.classList.add("has-fitted-results");
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      stage?.classList.remove("has-fitted-results");
+    };
+  }, [s.currentRun]);
 
   useEffect(() => {
     const el = tabsRef.current?.querySelector(".tab.active");
@@ -1080,6 +1109,7 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
         (el as HTMLElement).scrollIntoView();
       }
     }
+    if (panelsRef.current) panelsRef.current.scrollTop = 0;
   }, [activeTab]);
 
   return (
@@ -1112,7 +1142,7 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
         </div>
       )}
       <div id="result-body">
-        <div className="result-layout">
+        <div className="result-layout" ref={layoutRef}>
           <div className="tabs-wrap">
             <div
               className="tabs"
@@ -1187,7 +1217,7 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
               </button>
             </div>
           </div>
-          <div className="tab-panels" id="result-panels">
+          <div className="tab-panels" id="result-panels" ref={panelsRef}>
             {activeTab === "summary" ? (
               <SummaryPanel scan={scan} />
             ) : null}
