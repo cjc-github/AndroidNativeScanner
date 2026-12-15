@@ -111,7 +111,7 @@ export function ProjectsView() {
                 s.setProjectPage(1);
               }}
             />
-            <button className="primary" type="button" onClick={s.openProjectModal}>
+            <button className="primary new-project-btn" type="button" onClick={s.openProjectModal}>
               ＋ 新建项目
             </button>
           </div>

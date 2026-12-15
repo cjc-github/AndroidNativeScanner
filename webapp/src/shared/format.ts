@@ -69,32 +69,61 @@ const STATUS_CLASSES: Record<string, string> = {
   running: "info",
 };
 
-export function copyText(text: string, btn?: HTMLButtonElement | null): void {
+/**
+ * 复制文本到剪贴板。
+ * https / localhost 用 Clipboard API；http://局域网IP 这类非安全上下文下
+ * Clipboard API 不可用，自动回退到 textarea + execCommand，保证部署到其它
+ * 机器 IP 后依然能复制。onResult 可用于图标按钮的成功/失败反馈。
+ */
+export function copyText(
+  text: string,
+  btn?: HTMLButtonElement | null,
+  onResult?: (ok: boolean) => void
+): void {
+  const notify = (ok: boolean) => {
+    if (onResult) {
+      onResult(ok);
+      return;
+    }
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = ok ? "已复制" : "复制失败";
+    window.setTimeout(() => {
+      btn.textContent = old;
+    }, 1200);
+  };
+
   const fallback = () => {
     const ta = document.createElement("textarea");
     ta.value = text;
+    ta.setAttribute("readonly", "");
     ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
     ta.style.opacity = "0";
+    ta.style.fontSize = "16px";
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    let ok = false;
     try {
-      document.execCommand("copy");
+      ok = document.execCommand("copy");
     } catch {
-      /* ignore */
+      ok = false;
     }
     ta.remove();
+    notify(ok);
   };
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).catch(fallback);
-  } else {
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => notify(true), fallback);
+    } else {
+      fallback();
+    }
+  } catch {
     fallback();
-  }
-  if (btn) {
-    const old = btn.textContent;
-    btn.textContent = "已复制";
-    setTimeout(() => {
-      btn.textContent = old;
-    }, 1200);
   }
 }
 

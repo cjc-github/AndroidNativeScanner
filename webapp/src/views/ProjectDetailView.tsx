@@ -6,7 +6,7 @@ import {
   PencilSvg,
   PlusSvg,
   Pager,
-  StatusChip,
+  StatusIconText,
 } from "../components/common";
 import { TaskCapsSummary } from "../components/CapabilityTree";
 import { clampPage, fmtEpoch } from "../shared/format";
@@ -264,22 +264,7 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                               : "—"}
                           </td>
                           <td className="c-status">
-                            <span
-                              className={
-                                "chip " +
-                                (r.status === "success"
-                                  ? "ok"
-                                  : r.status === "running"
-                                  ? "info"
-                                  : "fail")
-                              }
-                            >
-                              {r.status === "success"
-                                ? "成功"
-                                : r.status === "running"
-                                ? "运行中"
-                                : "失败"}
-                            </span>
+                            <StatusIconText status={r.status} />
                           </td>
                           <td className="c-actions">
                             <div className="row-actions">
@@ -514,7 +499,7 @@ export function ProjectDetailView() {
                               </div>
                             </td>
                             <td className="c-status">
-                              <StatusChip status={t.status} />
+                              <StatusIconText status={t.status} />
                             </td>
                             <td className="c-time">{fmtEpoch(t.created_at)}</td>
                             <td className="c-actions">

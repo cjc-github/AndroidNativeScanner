@@ -10,6 +10,7 @@ import {
   SEV_LABEL,
   STATUS_LABEL,
   diagCnMessage,
+  findingCnMessage,
   fieldLabel,
   groupOf,
 } from "../shared/meta";
@@ -73,8 +74,29 @@ function EmptyState({ kind, message }: { kind: string; message?: string }) {
 
 /* ================= result summary ================= */
 
+function CopyIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
 function SummaryPanel({ scan }: { scan: ScanResult }) {
   const s = useConsole();
+  const [cmdCopied, setCmdCopied] = useState(false);
+  const command = (s.response?.command || []).join(" ");
   const findings = (scan.findings || []).slice().sort((a, b) => sevRank(b.severity) - sevRank(a.severity));
   const diagnostics = scan.diagnostics || [];
   const target = scan.target || {};
@@ -84,7 +106,7 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
     ["被测目标", target.path || "—", "mono"],
     ["运行时间", fmtTime(scan.started_at)],
     ["测试时长", fmtMs(scan.duration_ms)],
-    ["等价命令", (s.response?.command || []).join(" "), "cmd"],
+    ["等价命令", command, "cmd"],
     ["SHA-256", target.sha256 || "—", "mono"],
   ];
   const cur = s.currentRun;
@@ -119,7 +141,28 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
                 className={"v " + (r[2] || "")}
                 style={r[3] ? { color: "var(--fail)" } : undefined}
               >
-                {r[1]}
+                {r[0] === "等价命令" && command ? (
+                  <span className="cmd-copy-wrap">
+                    <span className="cmd-text">{r[1]}</span>
+                    <button
+                      type="button"
+                      className={"icon-btn copy-cmd-btn" + (cmdCopied ? " is-copied" : "")}
+                      title={cmdCopied ? "已复制" : "复制命令"}
+                      aria-label={cmdCopied ? "已复制" : "复制命令"}
+                      onClick={() =>
+                        copyText(command, null, (ok) => {
+                          if (!ok) return;
+                          setCmdCopied(true);
+                          window.setTimeout(() => setCmdCopied(false), 1500);
+                        })
+                      }
+                    >
+                      {cmdCopied ? <CheckIcon /> : <CopyIcon />}
+                    </button>
+                  </span>
+                ) : (
+                  r[1]
+                )}
               </span>
             </div>
           ))}
@@ -153,7 +196,7 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
         f.title,
         f.rule_id,
         f.confidence,
-        f.message,
+        findingCnMessage(f),
         f.remediation || "",
       ])
     );
@@ -176,6 +219,7 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
         <table className="tbl">
           <thead>
             <tr>
+              <th>#</th>
               <th>发现 ID</th>
               <th>发现描述</th>
               <th>置信度</th>
@@ -190,8 +234,9 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
                 const conf = f.confidence || "low";
                 return (
                   <tr key={(f.rule_id || "") + i}>
+                    <td className="num">{(cur - 1) * FINDINGS_PAGE_SIZE + i + 1}</td>
                     <td className="id">{f.rule_id || "—"}</td>
-                    <td className="desc">{f.message || ""}</td>
+                    <td className="desc">{findingCnMessage(f)}</td>
                     <td>
                       <span className={"chip " + conf}>{CONF_LABEL[conf] || conf}</span>
                     </td>
@@ -210,7 +255,7 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
               })
             ) : (
               <tr>
-                <td colSpan={5} className="sum-empty">
+                <td colSpan={6} className="sum-empty">
                   本次任务没有发现项。
                 </td>
               </tr>

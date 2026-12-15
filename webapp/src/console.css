@@ -731,10 +731,10 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
 }
 .kv > div:last-child { border-bottom: none; }
 .kv > div:nth-child(even) { background: var(--surface-2); }
-.kv .k { font-size: 12.5px; color: var(--muted); }
-.kv .v { font-size: 13.5px; font-weight: 600; word-break: break-all; }
-.kv .v.mono { font-family: var(--mono); font-weight: 500; font-size: 12.5px; }
-.kv .v.small { font-size: 12px; font-weight: 500; }
+.kv .k { font-size: 12.5px; color: var(--text); font-weight: 700; }
+.kv .v { font-size: 13.5px; font-weight: 400; word-break: break-all; }
+.kv .v.mono { font-family: var(--mono); font-weight: 400; font-size: 12.5px; }
+.kv .v.small { font-size: 12px; font-weight: 400; }
 /* 可解析成 JSON 的值给缩进格式：比单行 JSON.stringify 易读得多 */
 .kv .v .v-json {
   margin: 0; padding: 5px 10px; max-width: 100%;
@@ -824,6 +824,8 @@ table.data td.wrap { word-break: break-all; }
 .list-head h2 { margin: 0 0 4px; font-size: 16px; }
 .list-head .lh-sub { font-size: 12.5px; color: var(--muted); }
 .list-head .lh-actions { display: flex; gap: 8px; flex: none; align-items: center; }
+/* 项目列表头「＋ 新建项目」与主按钮同款，但尺寸对齐左侧搜索框（13px / 7px 12px） */
+.list-head .lh-actions .new-project-btn { padding: 7px 12px; font-size: 13px; }
 
 /* 名称可点击进详情 */
 .name-link {
@@ -1357,8 +1359,10 @@ details.raw pre, #panel-raw pre {
 .modal-body textarea:focus,
 .modal-body select:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
 .modal-body textarea { resize: vertical; }
-/* 小弹窗（项目 / 编辑 / 确认）底部按钮统一尺寸：取消与主按钮一样大 */
-.modal-box.modal-small .modal-foot button { padding: 9px 22px; font-size: 15px; }
+/* 小弹窗（项目 / 编辑 / 确认）底部按钮统一高度：取消与主按钮严格一致 */
+.modal-box.modal-small .modal-foot button {
+  height: 32px; padding: 0 16px; font-size: 13.5px; box-sizing: border-box;
+}
 .modal-box.modal-small .modal-foot button.primary { font-weight: 600; }
 .wizard-body { display: flex; align-items: stretch; flex: 1 1 auto; min-height: 0; }
 .wizard-nav {
@@ -1502,6 +1506,19 @@ details.raw pre, #panel-raw pre {
   background: var(--warn-bg); color: var(--warn); font-size: 10.5px; font-weight: 500;
 }
 td .op-stale { margin-left: 6px; }
+
+/* 状态图标（总览页「最近状态」列）：无边框，仅图标 + 颜色 */
+.status-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; color: var(--muted); cursor: default;
+}
+.status-ico .si-text { font-size: 12.5px; }
+.status-ico.ok { color: var(--ok); }
+.status-ico.fail { color: var(--fail); }
+.status-ico.run { color: var(--info); }
+.status-ico.warn { color: var(--warn); }
+.status-ico.info { color: var(--info); }
+.status-ico.none { color: var(--muted); }
 
 /* ---------- metrics / about（总览页使用） ---------- */
 .metric-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 18px; }
@@ -1938,7 +1955,19 @@ html[data-style="h"] {
 
 /* 等价命令这类长值：等宽 + 可换行，避免撑破 kv 网格 */
 .kv .v.cmd {
-  font-family: var(--mono); font-weight: 500; font-size: 12.4px;
+  font-family: var(--mono); font-weight: 400; font-size: 12.4px;
   background: var(--surface-2); border: 1px solid var(--border);
   padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all;
+}
+/* 等价命令右侧复制图标：长命令可换行，图标固定在右上角 */
+.kv .v.cmd .cmd-copy-wrap { display: flex; align-items: flex-start; gap: 8px; }
+.kv .v.cmd .cmd-text { flex: 1; min-width: 0; }
+.copy-cmd-btn { flex: none; width: 24px; height: 24px; margin: -3px -4px -3px 0; color: var(--muted); }
+.copy-cmd-btn:hover { color: var(--accent-strong); }
+.copy-cmd-btn.is-copied { color: var(--ok); }
+
+/* 发现项表格：置信度 / 危险等级只保留文字，去掉标签外框、背景与特殊颜色（含“提示”） */
+#summary-finding-body .chip {
+  padding: 0; border: none; background: none; border-radius: 0;
+  font-weight: 400; color: var(--text);
 }

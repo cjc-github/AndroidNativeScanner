@@ -1,5 +1,5 @@
 import { useConsole } from "../state";
-import { Pager } from "../components/common";
+import { Pager, StatusIconText } from "../components/common";
 import { clampPage, fmtEpoch, fmtMs, fmtPct } from "../shared/format";
 import { SEV_LABEL } from "../shared/meta";
 import type { OverviewProject, Task } from "../shared/types";
@@ -352,15 +352,18 @@ export function OverviewView() {
                             </td>
                             <td className="c-status">
                               {p.last_status ? (
-                                <span
-                                  className={
-                                    "chip " + (p.last_status === "success" ? "ok" : "fail")
+                                <StatusIconText
+                                  status={p.last_status}
+                                  label={
+                                    p.last_status === "success"
+                                      ? "最近成功"
+                                      : p.last_status === "running"
+                                      ? "进行中"
+                                      : "最近失败"
                                   }
-                                >
-                                  {p.last_status === "success" ? "最近成功" : "最近失败"}
-                                </span>
+                                />
                               ) : (
-                                <span className="chip info">未扫描</span>
+                                <StatusIconText kind="none" label="未扫描" />
                               )}
                             </td>
                             <td className="c-time">
@@ -456,13 +459,7 @@ export function OverviewView() {
                           <td className="c-time">{fmtEpoch(t.created_at)}</td>
                           <td>{typeof t.run_count === "number" ? t.run_count : "—"}</td>
                           <td className="c-status">
-                            {t.status === "running" ? (
-                              <span className="chip info">运行中</span>
-                            ) : (
-                              <span className={"chip " + (t.status === "success" ? "ok" : "fail")}>
-                                {t.status === "success" ? "成功" : "失败"}
-                              </span>
-                            )}
+                            <StatusIconText status={t.status} />
                           </td>
                           <td className="c-actions">
                             <div className="row-actions">

@@ -662,3 +662,85 @@ interface DiagnosticLike {
   code?: string;
   message?: string;
 }
+
+/* ---------- 发现项描述中文化 ---------- */
+
+interface FindingLike {
+  rule_id?: string;
+  message?: string;
+}
+
+const FINDING_CN_FIXED: Record<string, string> = {
+  "security.encoded-payload": "二进制中嵌入了可解码的 Base64 数据块。",
+  "security.hardening.executable-elf": "ELF 类型为 EXEC 而非 DYN，可能缺少 PIE 加固。",
+  "security.hardening.executable-stack": "PT_GNU_STACK 可执行，NX 可能被禁用。",
+  "security.hardening.missing-relro": "未找到 PT_GNU_RELRO 段，可能缺少重定位加固。",
+  "security.hardening.partial-relro": "PT_GNU_RELRO 未覆盖 GOT，加载器完成后全局偏移表仍可写，对其写入可重定向调用。",
+  "security.hardening.missing-stack-canary": "未引用 __stack_chk_fail 或 __stack_chk_guard，可能未启用 -fstack-protector。",
+  "security.hardening.missing-cfi": "未引用 __cfi_slowpath/__cfi_check 运行时支持，间接调用目标可能未校验。",
+  "security.hardening.missing-pac": "GNU 属性注释未声明 GNU_PROPERTY_AARCH64_FEATURE_1_PAC，返回地址与指针未做认证。",
+  "security.dynamic-loading.rpath": "DT_RPATH 会被用于该映像的全部依赖（而非仅自身库）；路径中的可写条目可劫持全部依赖。",
+  "security.dynamic-loading.textrel": "DT_TEXTREL 使加载器改写代码页，要求加载时可写，削弱代码完整性。",
+  "security.dynamic-loading.symbolic-binding": "DF_SYMBOLIC 使该映像的定义优先于全局作用域，依赖库无法再抢占；该行为同样会对其他对象隐藏被植入的定义。",
+  "security.dynamic-loading.interposition": "DF_1_INTERPOSE 允许该映像替换其加载库的符号；对注入器而言合法，对被投放的库而言则是恶意行为。",
+};
+
+const usageCn = (u: string) => (u === "export" || u === "exports" ? "导出" : "导入");
+
+/** 按规则 ID 把后端英文 message 翻译成中文；未知规则回退原文。 */
+export function findingCnMessage(f: FindingLike): string {
+  const id = f.rule_id || "";
+  const msg = f.message || "";
+  if (!msg) return "";
+  const fixed = FINDING_CN_FIXED[id];
+  if (fixed) return fixed;
+
+  let m: RegExpExecArray | null;
+
+  if (id.startsWith("security.sensitive-string.")) {
+    m = /^A string matching '(.+?)' is embedded in the binary\.$/.exec(msg);
+    if (m) return `二进制中嵌入了匹配“${m[1]}”的字符串。`;
+  }
+  if (id === "security.hardcoded-url") {
+    m = /^The binary embeds '(.+)'\.$/.exec(msg);
+    if (m) return `二进制中嵌入了“${m[1]}”。`;
+  }
+
+  if (id.startsWith("security.dangerous-api.")) {
+    m = /^The library (\w+)s '(.+?)' \((.+?)\) and calls it at (\d+) site\(s\); the capability is reachable and used\.$/.exec(msg);
+    if (m) return `该库${usageCn(m[1])}了“${m[2]}”（${m[3]}），并在 ${m[4]} 处调用；该能力可达且已被使用。`;
+    m = /^The library (\w+)s '(.+?)' \((.+?)\); the capability is reachable through this symbol\.$/.exec(msg);
+    if (m) return `该库${usageCn(m[1])}了“${m[2]}”（${m[3]}）；通过该符号此能力可达。`;
+  }
+
+  if (id.startsWith("security.vulnerability.") && !id.includes(".taint.")) {
+    m = /^The library reaches and calls '(.+?)' \((.+?)\) at (\d+) site\(s\); this matches (.+?)\. The argument at the call site derives from the function's own parameters, so the caller controls it \(taint analysis, intra-procedural\)\.$/.exec(msg);
+    if (m) return `该库在 ${m[3]} 处到达并调用“${m[1]}”（${m[2]}），匹配 ${m[4]}。调用点实参来自函数自身参数，故调用者可控（过程内污点分析）。`;
+    m = /^The library reaches and calls '(.+?)' \((.+?)\) at (\d+) site\(s\); this matches (.+?)\. No taint analysis was performed, so attacker-controlled data is not established\.$/.exec(msg);
+    if (m) return `该库在 ${m[3]} 处到达并调用“${m[1]}”（${m[2]}），匹配 ${m[4]}。未执行污点分析，尚不能确认数据受攻击者控制。`;
+    m = /^The library can reach '(.+?)' \((.+?)\); this matches (.+?)\. The use is inferred from linkage only, not from a call site with attacker-controlled data\.$/.exec(msg);
+    if (m) return `该库可到达“${m[1]}”（${m[2]}），匹配 ${m[3]}。该用途仅由链接关系推断，并非来自含攻击者可控数据的调用点。`;
+    m = /^The library calls '(.+?)' \((.+?)\) at (0x[0-9a-fA-F]+) with data that originates from '(.+?)'; the value travels (.+?)\. This matches (.+?)\.$/.exec(msg);
+    if (m) return `该库在 ${m[3]} 处调用“${m[1]}”（${m[2]}），数据来自“${m[4]}”，传播路径为 ${m[5]}。匹配 ${m[6]}。`;
+  }
+
+  if (id.startsWith("security.vulnerability.taint.")) {
+    m = /^Data from '(.+?)' reaches (.+?)\(\) at (0x[0-9a-fA-F]+) through (.+?)\(\); the value travels (.+?)\.$/.exec(msg);
+    if (m) return `来自“${m[1]}”的数据经 ${m[4]}() 在 ${m[3]} 处到达 ${m[2]}()，传播路径为 ${m[5]}。`;
+  }
+
+  if (id === "security.dynamic-loading.relative-search-path") {
+    m = /: (.+)\.$/.exec(msg);
+    if (m) return `相对搜索路径条目会使工作目录中被植入的库取代预期库被加载：${m[1]}。`;
+  }
+  if (id === "security.dynamic-loading.world-writable-search-path") {
+    m = /found in (.+?);/.exec(msg);
+    if (m) return `任何本地用户都可替换 ${m[1]} 中的库；从该路径启动的进程可能执行攻击者控制的代码。`;
+  }
+  if (id === "security.dynamic-loading.unversioned-dependency") {
+    m = /from (.+?), so a different build/.exec(msg);
+    if (m) return `该映像未要求 ${m[1]} 提供带版本的符号，因此该库的任意其他构建版本都能满足依赖。`;
+  }
+
+  return msg;
+}

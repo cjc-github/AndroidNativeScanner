@@ -1,5 +1,5 @@
 import { useConsole } from "../state";
-import { Pager } from "../components/common";
+import { Pager, StatusIconText } from "../components/common";
 import { clampPage, fmtEpoch } from "../shared/format";
 
 const PAGE_SIZE = 10;
@@ -60,13 +60,7 @@ export function HistoryView() {
                       <td className="c-time">{fmtEpoch(t.created_at)}</td>
                       <td>{typeof t.run_count === "number" ? t.run_count : "—"}</td>
                       <td className="c-status">
-                        {t.status === "running" ? (
-                          <span className="chip info">运行中</span>
-                        ) : (
-                          <span className={"chip " + (t.status === "success" ? "ok" : "fail")}>
-                            {t.status === "success" ? "成功" : "失败"}
-                          </span>
-                        )}
+                        <StatusIconText status={t.status} />
                       </td>
                       <td className="c-actions">
                         <div className="row-actions">

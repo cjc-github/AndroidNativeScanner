@@ -351,6 +351,162 @@ export const ChevronSvg = () => (
   </svg>
 );
 
+/* 状态图标：成功 / 失败 / 未扫描（替代彩色标签框） */
+
+export const StatusOkSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 12.2l2.4 2.4 4.6-5" />
+  </svg>
+);
+
+export const StatusFailSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9 9l6 6M15 9l-6 6" />
+  </svg>
+);
+
+export const StatusNoneSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M8.5 12h7" />
+  </svg>
+);
+
+export const StatusRunSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1" />
+    <path d="M12 7.5V12l3 1.8" />
+  </svg>
+);
+
+export const StatusWarnSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M12 4.2 21 19.5H3L12 4.2Z" />
+    <path d="M12 10v4" />
+    <path d="M12 17h.01" />
+  </svg>
+);
+
+export const StatusInfoSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="15"
+    height="15"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.9"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5" />
+    <path d="M12 8h.01" />
+  </svg>
+);
+
+/* 状态 = 图标 + 文字（去掉标签外框） */
+
+const STATUS_ICON_MAP: Record<string, { kind: string; label: string }> = {
+  success: { kind: "ok", label: "成功" },
+  error: { kind: "fail", label: "失败" },
+  failed: { kind: "fail", label: "失败" },
+  running: { kind: "run", label: "运行中" },
+  partial: { kind: "warn", label: "部分完成" },
+  cancelled: { kind: "warn", label: "已取消" },
+  timeout: { kind: "fail", label: "超时" },
+  skipped: { kind: "info", label: "跳过" },
+  cached: { kind: "info", label: "缓存" },
+  pending: { kind: "info", label: "等待" },
+  none: { kind: "none", label: "未扫描" },
+};
+
+export function StatusIconText({
+  status,
+  kind,
+  label,
+}: {
+  status?: string;
+  kind?: string;
+  label?: string;
+}) {
+  const mapped = STATUS_ICON_MAP[status || ""];
+  const k = kind || mapped?.kind || "none";
+  const text = label || mapped?.label || status || "未知";
+  const icon =
+    k === "ok" ? (
+      <StatusOkSvg />
+    ) : k === "fail" ? (
+      <StatusFailSvg />
+    ) : k === "run" ? (
+      <StatusRunSvg />
+    ) : k === "warn" ? (
+      <StatusWarnSvg />
+    ) : k === "info" ? (
+      <StatusInfoSvg />
+    ) : (
+      <StatusNoneSvg />
+    );
+  return (
+    <span className={"status-ico " + k} title={text}>
+      {icon}
+      <span className="si-text">{text}</span>
+    </span>
+  );
+}
+
 export function StatusChip({ status }: { status?: string }) {
   const map: Record<string, [string, string]> = {
     success: ["成功", "ok"],
