@@ -25,36 +25,24 @@
 
 ---
 
-## 1. 静态检查：未定义名是硬性阻断，未使用导入是待清理
+## 1. 静态检查：pyflakes 全量零告警
 
-**标准**，分两级：
-
-| 级别 | 规则 | 检查方式 |
-|---|---|---|
-| **阻断** | 不得有 `undefined name` | 全项目必须为 0 |
-| **待清理** | 改动过的文件不得新增 `imported but unused` | 增量检查 |
+**标准**：`python -m pyflakes src/soinsight/ tests/` 的输出必须为空，
+未定义名、未使用导入/变量、重复字典键、无占位符 f-string 等全部告警都阻断提交。
 
 ```bash
-# 阻断项：全项目必须是 0
-python -m pyflakes src/soinsight/ tests/ | grep "undefined name"
-
-# 增量项：只看你改动的文件
-python -m pyflakes <改动的文件>
+python -m pyflakes src/soinsight/ tests/     # 应无任何输出
 ```
 
-**为什么分级**：项目当前有六十余条 pyflakes 报告，其中四十余条是历史遗留的
-未使用导入（无害），**0 条未定义名**。若要求全量为 0，这项标准从第一天就没人能过；
-而未定义名是真 bug。所以前者阻断、后者增量。
+**为什么**：未定义名是真 bug（本项目的 `cli/main.py` 曾漏导入
+`AnalyzerNotFoundError`，`diff` 命令走到"analyzer 未注册"分支时会抛
+`NameError` 而不是友好报错；正常路径永远走不到，只有静态检查能发现）。
+其余未使用导入/变量与重复键同样会掩盖真实缺陷：历史清理中
+`relocations.py` 的重复键 `23` 就同时代表 `GOT32` 和 32 位 ARM 的
+`RELATIVE`，现已按 ELF machine 分开解析。
 
-**为什么是标准**：本项目的 `cli/main.py` 漏导入 `AnalyzerNotFoundError`，
-`diff` 命令走到"analyzer 未注册"分支时会抛 `NameError` 而不是友好报错。
-这个分支在正常路径下永远走不到，所以测试没有发现它——只有静态检查能发现。
-
-**执行方式**：阻断项已纳入 `tests/unit/test_change_audit.py` 第 8 项
-（CLI 无未定义名）；增量项由同一脚本第 7 项检查本次新增文件。
-
-**待办**：把历史遗留的未使用导入清掉，届时本节可以升级为"全量为 0"。
-（数字会随改动变化，所以这里不写具体条数——用上面的命令现场看。）
+**执行方式**：由 `tests/unit/test_pyflakes_clean.py` 与
+`.github/workflows/tests.yml` 在每次测试/CI 中守卫。
 
 ---
 
@@ -252,9 +240,8 @@ grep 一次依赖包的版本历史，确认下限对得上。
 # 1. 全量测试
 python -m pytest tests -q
 
-# 2. 静态检查（未定义名必须为 0；未使用导入只看改动的文件）
-python -m pyflakes src/soinsight/ tests/ | grep "undefined name"   # 应无输出
-python -m pyflakes <改动的文件>                                    # 不应新增告警
+# 2. 静态检查（必须无任何输出）
+python -m pyflakes src/soinsight/ tests/
 
 # 3. 守卫（文档/清单/审计）
 python -m pytest tests/unit/test_change_audit.py \
@@ -283,10 +270,10 @@ python -m venv /tmp/check && /tmp/check/bin/pip install /tmp/dist/*.whl
 
 | 事项 | 现状 | 迭代方向 |
 |---|---|---|
-| 逐提交验证 | 手工脚本 | 接入 CI，作为 PR 必过项 |
-| CI | 无 | 建立 `.github/workflows`：测试 + 守卫 + 打包检查 |
+| 逐提交验证 | 手工脚本 | 在 CI 中对 PR 做逐提交验证 |
+| CI | `.github/workflows/tests.yml` 已跑 pyflakes + 完整测试 | 增加逐提交验证与打包检查 |
 | 依赖下限核对 | 手工 grep | 写一个检查：代码用到的符号在声明下限下是否存在 |
-| 静态检查 | pyflakes 手工跑 | 接入 CI；扩展到类型检查（mypy） |
+| 静态检查 | pyflakes 全量零告警并接入 CI | 扩展到类型检查（mypy） |
 | 真实样本回归 | 手工对比输出 | 建立"黄金样本"：固定样本的输出快照，防止能力回退 |
 | 能力实现度 | `modules list` 报状态 | 区分"已实现"与"计划版"，避免名不副实 |
 | 审计脚本 | `test_change_audit.py` 是脚本形式 | 改成 pytest 用例，或为每轮改动增加对应的检查项 |
