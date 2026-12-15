@@ -140,20 +140,20 @@ Capstone 缺失时 `test_disasm_analyzer.py`/`test_cfg_analyzer.py`/`test_callgr
 
 边界情况单独用合成 ELF 覆盖（`test_analyzer_covers_every_export_table_entry`）：`STT_GNU_IFUNC`、`STB_WEAK`、`SHN_ABS`、`SHN_COMMON`、导入符号均已正确归类；**无类型（`STT_NOTYPE`）的全局导出**会被单独计入 `exported_unclassified` 并始终出现在 `unclassified_symbols` 中——它属于导出表且可被调用，但没有证据表明它是函数，因此不猜类型也不静默丢弃。`.dynsym` 中 `HIDDEN` 可见性符号按导出处理（记录中带 `visibility` 字段，用户可自行过滤）。
 
-## 3. 已有外壳但未实现
+## 3. 剩余缺口与待办
 
 | 范围 | 已有部分 | 缺少部分 |
 |---|---|---|
-| 六大模块 | Catalog、CLI、ID | 高级分析/动态/AI/Automation 等其余 Analyzer/Rule/Provider |
-| `scan` | 目标解析、CLI/YAML 选择、Runtime、输出、`basic.file`、内置 Profile（`quick`/`security`） | 无 |
-| Binary Diff | 双目标命令形态 | 多目标 Request 与 Diff 引擎 |
-| Dynamic | 命令和能力定义 | 授权、沙箱、采集器 |
-| AI | 命令和能力定义 | Provider、隐私、证据引用、成本治理 |
-| Automation | 能力目录 | Workflow/CI/Fuzz 编排器 |
-| Cache | 配置、FileArtifactStore、Runtime 命中/写入 | 失效/清理 |
-| Plugins | Registry/Loader 边界、entry point 自动发现 | 兼容协议 |
-| Reports | Text/JSON、Markdown、HTML、SARIF | Schema |
-| Parallel | DAG stage、`jobs>1` stage 内并发 | 资源预算 |
+| 六大模块 | Catalog、CLI、ID 与 36 项真实 Analyzer/规则 | AI 8 项与 `automation.crash-cluster`/`workflow` 仍是能力外壳 |
+| `scan` | 目标解析、CLI/YAML 选择、Runtime、输出、目录批量、CI Gate、基线抑制与内置 Profile | 无 |
+| Binary Diff | 符号级 `diff OLD NEW` | 函数体/CFG 级对比与统一批量 Diff 引擎 |
+| Dynamic | 授权门、沙箱探测、计划/执行分离、harness 模板与五项计划版能力 | 真实采集器（ptrace/frida/eBPF）、事件流与静态结果关联 |
+| AI | 命令、能力定义与证据消费侧设计 | Provider 抽象、隐私防护、证据引用、成本治理与 8 项 Analyzer |
+| Automation | 符号级 diff、静态 fuzz-target、harness 模板、seed、report 与 CI Gate | `crash-cluster`、`workflow` 编排引擎 |
+| Cache | FileArtifactStore、三层缓存键、`cache info/clean/prune` | 无 |
+| Plugins | Registry/Loader 边界、entry point 自动发现 | 外部插件兼容协议 |
+| Reports | Text/JSON、Markdown、HTML、SARIF | 机器可校验的 JSON Schema 与兼容测试 |
+| Parallel | DAG stage、`jobs>1` stage 内并发 | 跨阶段资源/内存预算 |
 
 ## 4. 里程碑：第一条真实跨域链路（✅ 已完成）
 

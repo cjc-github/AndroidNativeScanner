@@ -145,7 +145,7 @@
 | `basic`（0/13） | —（`basic` 十三项能力全部已实现） |
 | `advanced`（0/8） | —（`advanced` 八项能力全部已实现） |
 | `security`（0/5） | — |
-| `dynamic`（0/5） | —（四项采集器已按计划版落地，默认拒绝执行、不采集事件） |
+| `dynamic`（0/5） | —（五项能力的采集器计划已按计划版落地，默认拒绝执行、不采集事件） |
 | `ai`（8/8） | `ai.function-name`、`ai.parameter-semantics`、`ai.struct-recovery`、`ai.module-identification`、`ai.algorithm-explanation`、`ai.protocol-explanation`、`ai.vulnerability-explanation`、`ai.assembly-explanation`（全部） |
 | `automation`（2/7） | `automation.crash-cluster`、`automation.workflow` |
 
@@ -156,26 +156,26 @@
 ### 2. 框架层缺口（外壳已建，实现不完整）
 
 - [ ] **Binary Diff**：符号级对比已完成；仍只有两个 `old new` 目标参数的命令形态，函数体/CFG 级 Diff 与批量对比未做
-- [ ] **动态分析执行**：授权门、沙箱/隔离执行器、计划/执行分离、四类采集器计划与 `dlopen` harness 模板已落地；仍缺真实采集器（ptrace/frida/eBPF）、事件流与静态结果关联
+- [ ] **动态分析执行**：授权门、沙箱/隔离执行器、计划/执行分离、五项动态能力的采集器计划与 `dlopen` harness 模板已落地；仍缺真实采集器（ptrace/frida/eBPF）、事件流与静态结果关联
 - [ ] **AI 分析**：无 Provider 抽象（本地优先策略）、隐私防护、证据引用、模型版本与成本治理
 - [ ] **Automation**：无 Workflow、Fuzz 编排器、批处理流水线（CI Gate 与基线抑制已在 `scan` 落地，尚未编入 Workflow）
-- [ ] **软依赖（order-only dependency）**：调度器的 `requires` 既是排序依据也是跳过闸门；聚合类 Analyzer 需要"仅保证顺序、上游缺席时降级为空集"的可选依赖。`security.vulnerability` 的污点链已按此实现（`basic.dataflow`/`basic.callgraph`/`basic.symbols` 三条 optional 齐备才启用）；但 `security.risk` 的四个上游目前仍是硬依赖，非 ELF 目标上随链跳过是有意行为（规则报告仍在，缺风险分档）
-- [ ] ~~缓存治理~~：✅ 已解决——缓存键加入代码指纹（源码变更自动失效），`cache info/clean/prune` 可清理旧版本条目
+- [x] ~~软依赖（order-only dependency）~~：✅ 已解决——调度器支持 `optional_requires`，`security.vulnerability` 的污点链按需降级；`security.risk` 的四个上游仍是硬依赖，非 ELF 目标上随链跳过是有意行为（规则报告仍在，缺风险分档）
+- [x] ~~缓存治理~~：✅ 已解决——缓存键加入代码指纹（源码变更自动失效），`cache info/clean/prune` 可清理旧版本条目
 - [ ] **插件协议**：entry point 发现已实现，但与外部插件的兼容协议未定义
 - [ ] **报告 Schema**：无机器可校验的 JSON Schema（`docs/cli-output-schema.md` 只是文档描述，未提供 `.schema.json` 与兼容测试）
 - [ ] **并行资源预算**：stage 内并发有，跨阶段总资源/内存预算无
 - [x] ~~目录扫描~~：✅ 已解决——`TargetResolver.resolve_many()` 展开目录并按 `--include`/`--exclude` 过滤，`scan` 接受多个路径，逐目标执行并聚合退出码（`BatchRequest`/`BatchResponse`/`AnalysisService.execute_batch`）
-- [ ] ~~doctor 误报~~：✅ 已解决——缺 binutils 报 info 而非 warning（binutils 仅 V1 legacy 管线需要，十一项已实现 Analyzer 均为纯 Python）
+- [x] ~~doctor 误报~~：✅ 已解决——缺 binutils 报 info 而非 warning（binutils 仅 V1 legacy 管线需要，V2 已实现 Analyzer 均为纯 Python）
 
 ### 3. 工程化缺口
 
 - [ ] **License 文件**：公开分发前必须补齐
-- [ ] **CI**：无 `.github/workflows`，测试不自动跑
+- [x] **CI**：已建立 `.github/workflows/tests.yml`，自动运行 pyflakes 与完整测试套件
 - [ ] **V1 测试**：`main.py`/`src/cli.py`/`src/analyzer/*` 零测试覆盖
 - [ ] **V1/V2 Golden 回归**：无跨版本结果对照机制
 - [ ] **安装/升级/卸载与安全说明**：README 缺少三件套说明
 - [ ] **`in/` 25MB 验证样本**：被 `.gitignore` 忽略，真实库审计结论在新克隆无法复现
-- [ ] **`.workbuddy/`**：未跟踪也未忽略，归属待定
+- [x] **`.workbuddy/`**：已纳入版本跟踪，作为内部记录保留
 
 ### 4. 能力边界（即便已实现，也存在声明的限制）
 

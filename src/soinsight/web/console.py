@@ -21,7 +21,7 @@ API::
     GET  /api/openapi.json  OpenAPI 3.0 接口描述（机器可读）
     GET  /api/docs          交互式 API 文档页（读取 /api/openapi.json 渲染）
     GET  /api/health        服务与运行环境状态（版本、Python、已注册 Analyzer）
-    GET  /api/modules       产品能力目录（42 项能力及各自实现状态）
+    GET  /api/modules       产品能力目录（46 项能力及各自实现状态）
     GET  /api/samples       in/ 目录下的验证样本列表（只读）
     GET  /api/presets       预置分析脚本列表（.soinsight/presets/*.json）
     POST /api/presets       保存一个预置分析脚本：?name=xxx&mode=multi|scan

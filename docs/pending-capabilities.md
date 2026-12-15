@@ -4,17 +4,17 @@
 
 本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 36/46 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
 
-统计：`basic` 0/13、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 2/7 —— 共 **10/46** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
+统计（格式：外壳数/总数）：`basic` 0/13、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 2/7 —— 共 **10/46** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
 
 ---
 
 ## 1. 基础分析（basic，0 项外壳）
 
-`basic` 十二项能力全部已实现：`basic.file`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`。反汇编族（disasm → cfg → callgraph → dataflow/xref）与动态链接事实已补齐，`security.dangerous-api`/`security.vulnerability` 的调用点证据接入见 §3。
+`basic` 十三项能力全部已实现：`basic.file`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`/`basic.jni`。反汇编族（disasm → cfg → callgraph → dataflow/xref）与动态链接事实已补齐，`security.dangerous-api`/`security.vulnerability` 的调用点证据接入见 §3。
 
 ---
 
-## 2. 高级分析（advanced，6 项外壳）
+## 2. 高级分析（advanced，0 项外壳）
 
 `advanced` 八项能力全部已实现：`advanced.strings`/`advanced.constants`/`advanced.algorithm`/`advanced.file-format`/`advanced.library`/`advanced.compiler`/`advanced.protocol`/`advanced.obfuscation`。全部是纯 Python 的链接级与字节级事实提取，不依赖外部工具链。
 
@@ -30,9 +30,9 @@
 
 ## 3. 安全分析（security，0 项外壳）
 
-四项能力均已实现（`hardening`/`dangerous-api`/`vulnerability`/`risk`），无外壳欠账。剩余演进点：
+五项能力均已实现（`hardening`/`dangerous-api`/`vulnerability`/`risk`/`dynamic-loading`），无外壳欠账。剩余演进点：
 
-- **调用点证据**（✅ 已完成）：`basic.callgraph` 已作为 `security.dangerous-api` 的软依赖接入，导入型命中带调用点数量与地址，证据标 `call-site`，并随 `security.vulnerability` 的证据链传递；无调用图时保持 `linkage`。剩余演进点是**参数可控性**：证明调用点参数来自外部输入需要污点分析或动态观测，`basic.dataflow` 目前只做函数内 use-def，不足以支撑该结论。
+- **调用点证据**（✅ 已完成）：`basic.callgraph` 已作为 `security.dangerous-api` 的软依赖接入，导入型命中带调用点数量与地址，证据标 `call-site`，并随 `security.vulnerability` 的证据链传递；无调用图时保持 `linkage`。**参数可控性**已落地：`basic.dataflow` 的污点传播 + 可配置污点函数库 `configs/taint-functions.yaml` 接通 source→caller→sink 跨函数链路；真实运行时参数仍需动态采集器验证。
 - **软依赖（order-only dependency）**（✅ 已完成，见 §7 D1）：调度器已支持 `optional_requires`。`security.risk` 仍然保持硬依赖并在非 ELF 目标上整体跳过——空集上的风险分没有解释力，「缺上游就不给分数」比「给 0 分」更诚实；这是有意的设计选择，不是待办。
 
 ---
@@ -90,7 +90,7 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 
 ---
 
-## 6. 自动化（automation，1 项已实现 / 6 项外壳）
+## 6. 自动化（automation，5 项已实现 / 2 项外壳）
 
 | 能力 | 现状与做法 | 依赖 |
 |---|---|---|
