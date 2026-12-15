@@ -1406,7 +1406,7 @@ details.raw pre, #panel-raw pre {
   border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px;
 }
 .ov-hero h2 { margin: 0 0 6px; font-size: 18px; }
-.ov-hero p { margin: 0; font-size: 13px; color: var(--muted); max-width: 82ch; line-height: 1.65; }
+.ov-hero p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.65; }
 
 /* 总览新增面板：风险 / 失败 / 项目扫描时间 */
 .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
