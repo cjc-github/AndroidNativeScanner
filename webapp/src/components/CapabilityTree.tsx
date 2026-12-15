@@ -144,7 +144,7 @@ export function CapabilityTree({
             className="tw"
             type="button"
             aria-expanded={!!expanded["__scan"]}
-            aria-label="展开或收起组合扫描"
+            aria-label="展开或收起全量分析"
           >
             <ChevronSvg />
           </button>
@@ -184,7 +184,7 @@ export function CapabilityTree({
 export function TaskCapsSummary({ task }: { task: { mode?: string; capabilities?: string[] } }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   if (task.mode === "scan") {
-    return <span className="tc-scan-note">组合扫描：basic + advanced + security 全部已实现分析器</span>;
+    return <span className="tc-scan-note">全量分析：basic + advanced + security 全部已实现分析器</span>;
   }
   const chosen = task.capabilities || [];
   if (!chosen.length) return <>—</>;

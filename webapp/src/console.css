@@ -1310,7 +1310,7 @@ details.raw pre, #panel-raw pre {
   display: flex; flex-direction: column; overflow: hidden;
 }
 .modal-box.modal-preset .modal-body { flex: 1; min-height: 0; overflow-y: auto; }
-/* 组合扫描模式下隐藏分析项区：用 visibility 占位而不是 display，高度不变 */
+/* 全量分析模式下隐藏分析项区：用 visibility 占位而不是 display，高度不变 */
 .modal-box.modal-preset #preset-modal-caps-wrap[hidden] {
   display: block; visibility: hidden;
 }
@@ -1343,7 +1343,8 @@ details.raw pre, #panel-raw pre {
 .form-label[hidden] { display: none; }
 .req { color: var(--fail); }
 .modal-body input,
-.modal-body textarea {
+.modal-body textarea,
+.modal-body select {
   width: 100%; box-sizing: border-box; padding: 8px 10px;
   border: 1px solid var(--border-strong); border-radius: 8px;
   font: inherit; background: var(--surface-2); color: var(--text);
@@ -1352,7 +1353,8 @@ details.raw pre, #panel-raw pre {
 .modal-body input[type="checkbox"],
 .modal-body input[type="radio"] { width: auto; padding: 0; border: none; background: none; }
 .modal-body input:focus,
-.modal-body textarea:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
+.modal-body textarea:focus,
+.modal-body select:focus { outline: 2px solid var(--accent-border); border-color: var(--accent); }
 .modal-body textarea { resize: vertical; }
 /* 小弹窗（项目 / 编辑 / 确认）底部按钮统一尺寸：取消与主按钮一样大 */
 .modal-box.modal-small .modal-foot button { padding: 9px 22px; font-size: 15px; }

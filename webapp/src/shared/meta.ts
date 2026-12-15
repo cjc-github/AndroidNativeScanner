@@ -232,7 +232,7 @@ export const CAP_GROUPS: CapGroup[] = [
 
 export const SCAN_PRESET = {
   id: "scan",
-  name: "组合扫描",
+  name: "全量分析",
   brief: "basic + advanced + security 全部已实现分析器",
 };
 

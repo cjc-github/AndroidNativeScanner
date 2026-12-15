@@ -31,8 +31,8 @@ export function PresetsView() {
           s.presets.map((p) => {
             const caps =
               p.mode === "scan"
-                ? "组合扫描：basic + advanced + security 全量"
-                : "分析项 " +
+                ? "全量分析：basic + advanced + security 全部已实现分析器"
+                : "自定义分析项 " +
                   (p.capabilities || []).length +
                   " 项：" +
                   ((p.capabilities || []).join("、") || "（无）");

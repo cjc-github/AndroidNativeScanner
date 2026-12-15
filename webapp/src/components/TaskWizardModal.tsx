@@ -25,7 +25,7 @@ export function TaskWizardModal() {
   else if (!s.target) runStatus = "请选择目标文件";
   else if (!s.health) runStatus = "本地服务未连接，无法运行";
   else if (s.mode !== "scan" && !hasCaps) runStatus = "请至少勾选一项分析能力";
-  else if (s.mode === "scan") runStatus = "就绪：组合扫描 basic + advanced + security";
+  else if (s.mode === "scan") runStatus = "就绪：全量分析（basic + advanced + security）";
   else
     runStatus =
       "就绪：" + s.capabilities.join(" + ") + "（" + s.capabilities.length + " 项）";
@@ -70,7 +70,7 @@ export function TaskWizardModal() {
             <span className="num">2</span>
             <div className="labels">
               <b>分析能力</b>
-              <small>内置组合 / 自行勾选</small>
+              <small>全量分析 / 自定义分析项</small>
             </div>
           </div>
           <div className="w-task-name">
@@ -269,7 +269,7 @@ export function TaskWizardModal() {
                   <option value="">— 不使用预置 —</option>
                   {s.presets.map((p) => (
                     <option value={p.id} key={p.id}>
-                      {p.name + (p.mode === "scan" ? " · 组合扫描" : " · " + (p.capabilities || []).length + " 项")}
+                      {p.name + (p.mode === "scan" ? " · 全量分析" : " · 自定义分析项 " + (p.capabilities || []).length + " 项")}
                     </option>
                   ))}
                 </select>
@@ -315,7 +315,7 @@ export function TaskWizardModal() {
                 </button>
               </div>
               <p className="hint">
-                把当前勾选（含组合扫描开关）保存成一个预置文件，下次选中即可一次性套用其中的分析项。
+                把当前勾选（含全量分析开关）保存成一个预置文件，下次选中即可一次性套用其中的分析项。
               </p>
             </div>
 

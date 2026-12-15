@@ -116,8 +116,8 @@ export function PresetModal() {
           value={mode === "scan" ? "scan" : "multi"}
           onChange={(e) => setMode(e.target.value)}
         >
-          <option value="multi">自选分析项</option>
-          <option value="scan">组合扫描（basic + advanced + security 全量）</option>
+          <option value="multi">自定义分析项</option>
+          <option value="scan">全量分析</option>
         </select>
         <div id="preset-modal-caps-wrap" style={{ marginTop: 14 }} hidden={mode === "scan"}>
           <label className="form-label">分析项（至少勾选一项）</label>
