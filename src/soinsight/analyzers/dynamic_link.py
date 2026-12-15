@@ -34,7 +34,6 @@ from ..infrastructure.elf.constants import (
     DF_ORIGIN,
     DF_STATIC_TLS,
     DF_SYMBOLIC,
-    DF_TEXTREL,
 )
 from ..infrastructure.elf.relocations import relocation_type_name
 
@@ -190,7 +189,7 @@ class BasicDynamicAnalyzer(Analyzer):
                             "section": item.section,
                             "offset": hex(item.offset),
                             "symbol": item.symbol_name,
-                            "type": relocation_type_name(item.type),
+                            "type": relocation_type_name(item.type, machine=elf.header.machine),
                             "kind": item.kind,
                         }
                         for item in reported

@@ -176,6 +176,7 @@ def dynamic_image(
     versioned_names=(),
     needed_file=None,
     version_name=None,
+    machine=62,
 ):
     """An image with a ``.dynamic`` table describing the requested facts."""
     strtab_entries = list(needed)
@@ -304,7 +305,7 @@ def dynamic_image(
     sections.extend(extra_sections)
     if not phdrs:
         phdrs = ((PT_LOAD, PF_R | PF_X, 0x1000, 0x1000, 0x1000),)
-    return build_elf(sections, phdrs=phdrs)
+    return build_elf(sections, machine=machine, phdrs=phdrs)
 
 
 

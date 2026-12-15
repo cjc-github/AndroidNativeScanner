@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import struct
 
-from . import constants as elf
 from .structures import Relocation, SectionHeader, Symbol
 
 SHT_RELA = 4
@@ -35,7 +34,6 @@ _RELOCATION_NAMES = {
     24: "PLT32",
     25: "COPY",
     26: "GLOB_DAT64",
-    23: "RELATIVE",
     37: "IRELATIVE",
     1027: "RELATIVE",
     1026: "GLOB_DAT",
@@ -125,6 +123,18 @@ def _symbol_name(dynsym: tuple[Symbol, ...], index: int) -> str | None:
     return name or None
 
 
-def relocation_type_name(relocation_type: int) -> str:
+# ``23`` means different things per machine: R_ARM_RELATIVE on 32-bit ARM,
+# while the generic table maps it to GOT32. Keep machine-specific overrides
+# separate so no key is silently overwritten.
+_MACHINE_RELOCATION_NAMES = {
+    "ARM": {23: "RELATIVE"},
+}
+
+
+def relocation_type_name(relocation_type: int, machine: str | None = None) -> str:
     """A readable name for a relocation type, when one is well known."""
+    if machine:
+        override = _MACHINE_RELOCATION_NAMES.get(machine, {})
+        if relocation_type in override:
+            return override[relocation_type]
     return _RELOCATION_NAMES.get(relocation_type, str(relocation_type))

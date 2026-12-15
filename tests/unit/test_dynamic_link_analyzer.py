@@ -11,32 +11,12 @@ from soinsight.analyzers.dynamic_link import BasicDynamicAnalyzer
 from soinsight.core.analyzer import AnalysisContext
 from soinsight.core.models import AnalysisStatus, AnalysisTarget
 from soinsight.infrastructure.config import RuntimeConfig
-from soinsight.infrastructure.elf import parse_bytes
-
 from elf_builder import (
-    DT_FLAGS,
-    DT_NEEDED,
-    DT_NULL,
-    DT_RUNPATH,
-    DT_RPATH,
-    DT_SONAME,
-    DT_STRTAB,
-    DT_SYMTAB,
-    DT_TEXTREL,
     PF_R,
-    PF_W,
     PF_X,
-    PT_GNU_RELRO,
-    PT_LOAD,
-    SHT_DYNAMIC,
-    SHT_DYNSYM,
     SHT_PROGBITS,
-    SHT_RELA,
-    SHT_STRTAB,
     build_elf as _build_elf,
     dynamic_image as _dynamic_image,
-    make_dynstr as _dynstr,
-    make_dynsym as _dynsym,
 )
 
 def _target(path):
@@ -119,6 +99,26 @@ def test_analyzer_reports_relocations_with_symbol_names(tmp_path):
     assert relocations["entries"][0]["type"] == "JUMP_SLOT"
     assert relocations["entries"][2]["symbol"] is None
     assert relocations["entries"][2]["type"] == "RELATIVE"
+
+
+def test_relocation_names_resolve_machine_specific_conflicts():
+    from soinsight.infrastructure.elf.relocations import relocation_type_name
+
+    assert relocation_type_name(7, machine="x86-64") == "JUMP_SLOT"
+    assert relocation_type_name(8, machine="x86-64") == "RELATIVE"
+    assert relocation_type_name(23, machine="ARM") == "RELATIVE"
+    assert relocation_type_name(23, machine="x86-64") == "GOT32"
+
+
+def test_analyzer_uses_machine_specific_relocation_name(tmp_path):
+    sample = _write(
+        tmp_path,
+        _dynamic_image(rela_entries=((0x4000, 0, 23),), machine=40),
+    )
+
+    result = _analyze(sample)
+
+    assert result.data["relocations"]["entries"][0]["type"] == "RELATIVE"
 
 
 def test_analyzer_reports_constructors(tmp_path):
