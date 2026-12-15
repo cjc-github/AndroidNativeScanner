@@ -161,7 +161,7 @@ export function SettingsView() {
             <select
               className="style-switch"
               aria-label="界面风格"
-              title="界面风格（快捷键 1-4）"
+              title="界面风格（快捷键 1-8）"
               value={s.styleName}
               onChange={(e) => s.setStyleName(e.target.value)}
             >
@@ -169,9 +169,13 @@ export function SettingsView() {
               <option value="b">清爽 SaaS 浅色</option>
               <option value="c">极简开发者终端</option>
               <option value="d">霓虹薄荷</option>
+              <option value="e">明亮指挥中心（A 反色）</option>
+              <option value="f">暗黑 SaaS（B 反色）</option>
+              <option value="g">浅色开发者终端（C 反色）</option>
+              <option value="h">浅色霓虹薄荷（D 反色）</option>
             </select>
             <p className="hint" style={{ marginTop: 8 }}>
-              默认使用第二项「清爽 SaaS 浅色」，快捷键 1-4 可快速切换。选择保存在本机浏览器，刷新与下次进入仍生效。
+              默认使用第二项「清爽 SaaS 浅色」，快捷键 1-8 可快速切换。选择保存在本机浏览器，刷新与下次进入仍生效。
             </p>
           </div>
         )}

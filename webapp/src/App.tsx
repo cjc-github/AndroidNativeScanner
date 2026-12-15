@@ -96,8 +96,8 @@ function Layout() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if ((e.target as HTMLElement | null)?.isContentEditable) return;
-      const order = ["a", "b", "c", "d"];
-      const idx = ["1", "2", "3", "4"].indexOf(e.key);
+      const order = ["a", "b", "c", "d", "e", "f", "g", "h"];
+      const idx = ["1", "2", "3", "4", "5", "6", "7", "8"].indexOf(e.key);
       if (idx >= 0) s.setStyleName(order[idx]);
     };
     document.addEventListener("keydown", onKey);
