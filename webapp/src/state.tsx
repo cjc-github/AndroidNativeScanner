@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiFetch, readJson } from "./shared/api";
+import { parseRoute, routePath, viewPath } from "./shared/routes";
 import { CAP_META, CAP_META_ORDER, groupOf, type CapMeta } from "./shared/meta";
 import type {
   AnalyzeResponse,
@@ -98,6 +99,7 @@ interface ConsoleStore {
   samples: Sample[];
   presets: Preset[];
   projects: Project[];
+  projectsLoaded: boolean;
   tasks: Task[];
   overview: Overview | null;
   catalogModules: CatalogModule[];
@@ -261,6 +263,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [catalogModules, setCatalogModules] = useState<CatalogModule[]>([]);
@@ -390,6 +393,14 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const showNotice = useCallback((message: string) => showToast(message, "notice"), [showToast]);
   const showSuccess = useCallback((message: string) => showToast(message, "success"), [showToast]);
 
+  /* ---------- URL routing ---------- */
+
+  const syncUrl = useCallback((path: string, replace = false) => {
+    if (window.location.pathname === path) return;
+    const method = replace ? "replaceState" : "pushState";
+    window.history[method](null, "", path);
+  }, []);
+
   /* ---------- confirmation ---------- */
 
   const openConfirm = useCallback(
@@ -501,13 +512,18 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         setCurrentProjectId(null);
         setSubPage(null);
         setSubRun(null);
-        if (latest.current.view === "project") setViewState("config");
+        if (latest.current.view === "project") {
+          setViewState("config");
+          syncUrl(viewPath("config"), true);
+        }
       }
       await loadTasks();
     } catch {
       /* offline: keep previous list */
+    } finally {
+      setProjectsLoaded(true);
     }
-  }, [loadTasks]);
+  }, [loadTasks, syncUrl]);
 
   const checkHealth = useCallback(
     async (silent = false) => {
@@ -659,20 +675,36 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       if (name === "results" && !latest.current.response) return;
       closeTransientUi();
       setViewState(name);
+      syncUrl(viewPath(name));
       window.scrollTo({ top: 0, behavior: "auto" });
     },
-    [closeTransientUi]
+    [closeTransientUi, syncUrl]
   );
 
-  const openProjectDetail = useCallback((id: number) => {
-    setCurrentProjectId(id);
-    setTaskPage(1);
-    setSubPage(null);
-    setSubRun(null);
-    closeTransientUi();
-    setViewState("project");
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [closeTransientUi]);
+  const fallbackToProject = useCallback(() => {
+    const projectId = latest.current.currentProjectId;
+    if (projectId) {
+      setViewState("project");
+      syncUrl("/project/" + projectId, true);
+    } else {
+      setViewState("config");
+      syncUrl(viewPath("config"), true);
+    }
+  }, [syncUrl]);
+
+  const openProjectDetail = useCallback(
+    (id: number) => {
+      setCurrentProjectId(id);
+      setTaskPage(1);
+      setSubPage(null);
+      setSubRun(null);
+      closeTransientUi();
+      setViewState("project");
+      syncUrl("/project/" + id);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [closeTransientUi, syncUrl]
+  );
 
   const openTaskDetail = useCallback(
     async (id: number) => {
@@ -680,6 +712,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setViewState("project");
       setSubRun(null);
       setTaskRunPage(1);
+      syncUrl("/task/" + id);
       setSubPage({ taskId: id, runs: [], loading: true });
       try {
         const data = await apiFetch("/api/tasks/" + id, { cache: "no-store" }).then(
@@ -695,33 +728,89 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         setSubPage(null);
         showError(err && (err as Error).message ? (err as Error).message : String(err));
+        fallbackToProject();
       }
     },
-    [closeTransientUi, showError]
+    [closeTransientUi, fallbackToProject, showError, syncUrl]
   );
 
-  const openRunPage = useCallback((run: Run) => {
-    setSubRun(run);
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+  const openRunPage = useCallback(
+    (run: Run) => {
+      setSubRun(run);
+      syncUrl("/run/" + run.id);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [syncUrl]
+  );
+
+  const openRunById = useCallback(
+    async (runId: number) => {
+      closeTransientUi();
+      setViewState("project");
+      setSubRun(null);
+      setTaskRunPage(1);
+      setSubPage({ taskId: 0, runs: [], loading: true });
+      syncUrl("/run/" + runId);
+      try {
+        const data = await apiFetch("/api/task-runs/" + runId, { cache: "no-store" }).then(
+          readJson<{ run?: Run; error?: string }>
+        );
+        const run = data && data.run;
+        if (!run) throw new Error((data && data.error) || "实例不存在");
+        const taskData = await apiFetch("/api/tasks/" + run.task_id, { cache: "no-store" }).then(
+          readJson<{ task?: Task; error?: string }>
+        );
+        const task = taskData && taskData.task;
+        if (!task) throw new Error((taskData && taskData.error) || "任务不存在");
+        const runsData = await apiFetch("/api/tasks/" + run.task_id + "/runs", {
+          cache: "no-store",
+        }).then(readJson<{ runs?: Run[] }>);
+        setCurrentProjectId(task.project_id);
+        setSubPage({
+          taskId: run.task_id,
+          task,
+          runs: (runsData && runsData.runs) || [],
+          loading: false,
+        });
+        setSubRun(run);
+        window.scrollTo({ top: 0, behavior: "auto" });
+      } catch (err) {
+        setSubPage(null);
+        setSubRun(null);
+        showError(err && (err as Error).message ? (err as Error).message : String(err));
+        fallbackToProject();
+      }
+    },
+    [closeTransientUi, fallbackToProject, showError, syncUrl]
+  );
 
   const backToProjects = useCallback(() => {
     setViewState("config");
     setSubPage(null);
     setSubRun(null);
+    syncUrl(viewPath("config"));
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+  }, [syncUrl]);
 
   const backToProject = useCallback(() => {
     setSubPage(null);
     setSubRun(null);
+    const projectId = latest.current.currentProjectId;
+    syncUrl(projectId ? "/project/" + projectId : viewPath("config"));
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+  }, [syncUrl]);
 
   const backToTask = useCallback(() => {
     setSubRun(null);
+    const taskId = subPage ? subPage.taskId : 0;
+    if (taskId) {
+      syncUrl("/task/" + taskId);
+    } else {
+      const projectId = latest.current.currentProjectId;
+      syncUrl(projectId ? "/project/" + projectId : viewPath("config"));
+    }
     window.scrollTo({ top: 0, behavior: "auto" });
-  }, []);
+  }, [subPage, syncUrl]);
 
   const viewTaskRun = useCallback(
     async (runId: number) => {
@@ -741,13 +830,54 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         setEmptyState(null);
         setActiveTabState("summary");
         setViewState("results");
+        syncUrl("/run/" + run.id + "/result");
         window.scrollTo({ top: 0, behavior: "auto" });
       } catch (err) {
         showError(err && (err as Error).message ? (err as Error).message : String(err));
       }
     },
-    [showError]
+    [showError, syncUrl]
   );
+
+  const applyRoute = useCallback(async () => {
+    const route = parseRoute(window.location.pathname);
+    const canonical = routePath(route);
+    if (window.location.pathname !== canonical) {
+      window.history.replaceState(null, "", canonical);
+    }
+    if (route.kind === "view") {
+      if (route.view === "results") {
+        closeTransientUi();
+        setViewState("results");
+        window.scrollTo({ top: 0, behavior: "auto" });
+        return;
+      }
+      setView(route.view);
+      return;
+    }
+    if (route.kind === "project") {
+      openProjectDetail(route.id);
+      return;
+    }
+    if (route.kind === "task") {
+      await openTaskDetail(route.id);
+      return;
+    }
+    if (route.kind === "run") {
+      await openRunById(route.id);
+      return;
+    }
+    await viewTaskRun(route.id);
+  }, [closeTransientUi, openProjectDetail, openRunById, openTaskDetail, setView, viewTaskRun]);
+
+  useEffect(() => {
+    void applyRoute();
+    const onPopState = () => {
+      void applyRoute();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [applyRoute]);
 
   /* ---------- project / task CRUD ---------- */
 
@@ -849,6 +979,13 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
               if (subPage && subPage.taskId === task.id) {
                 setSubPage(null);
                 setSubRun(null);
+                const projectId = latest.current.currentProjectId;
+                if (projectId) {
+                  syncUrl("/project/" + projectId, true);
+                } else {
+                  setViewState("config");
+                  syncUrl(viewPath("config"), true);
+                }
               }
               await loadProjects();
             } catch (err) {
@@ -858,7 +995,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         }
       );
     },
-    [loadProjects, openConfirm, showError, showSuccess, subPage]
+    [loadProjects, openConfirm, showError, showSuccess, subPage, syncUrl]
   );
 
   /* ---------- task wizard / target ---------- */
@@ -1159,9 +1296,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       targetSize: cur.target.size,
       stage:
         (project ? project.name + "：" : "") +
-        (cur.mode === "scan" ? "组合扫描 basic + advanced + security" : cur.capabilities.length + " 项能力"),
+        (cur.mode === "scan" ? "全量分析（basic + advanced + security）" : "自定义分析项：" + cur.capabilities.length + " 项"),
     });
     setViewState("results");
+    syncUrl(viewPath("results"));
     window.scrollTo({ top: 0, behavior: "auto" });
 
     closeElapsedTimer();
@@ -1231,7 +1369,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setElapsed(0);
       setTaskDescription("");
     }
-  }, [closeElapsedTimer, loadProjects, showError, showNotice]);
+  }, [closeElapsedTimer, loadProjects, showError, showNotice, syncUrl]);
 
   const cancelRun = useCallback(async () => {
     if (!latest.current.running || latest.current.cancelling) return;
@@ -1332,7 +1470,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         setPathValue("");
         setTarget(null);
         setTargetName("");
-        if (latest.current.view === "project") setViewState("config");
+        if (latest.current.view === "project") {
+          setViewState("config");
+          syncUrl(viewPath("config"), true);
+        }
         try {
           window.localStorage.removeItem(PREFS_KEY);
         } catch {
@@ -1342,7 +1483,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       },
       "清除"
     );
-  }, [openConfirm, showSuccess]);
+  }, [openConfirm, showSuccess, syncUrl]);
 
   const setActiveTab = useCallback((tab: string) => setActiveTabState(tab), []);
 
@@ -1353,6 +1494,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     samples,
     presets,
     projects,
+    projectsLoaded,
     tasks,
     overview,
     catalogModules,

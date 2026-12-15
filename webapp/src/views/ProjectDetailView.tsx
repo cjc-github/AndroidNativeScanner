@@ -325,6 +325,16 @@ export function ProjectDetailView() {
   }
 
   const project = s.projects.filter((p) => p.id === s.currentProjectId)[0];
+  if (!project && !s.projectsLoaded) {
+    return (
+      <section className="view active" data-view="project">
+        <Breadcrumb items={[{ label: "项目管理", onClick: s.backToProjects }, { label: "项目" }]} />
+        <div className="panel">
+          <p className="hint">正在加载项目详情…</p>
+        </div>
+      </section>
+    );
+  }
   if (!project) {
     return (
       <section className="view active" data-view="project">

@@ -2554,7 +2554,13 @@ class Handler(BaseHTTPRequestHandler):
         elif route == "/api/report":
             self._serve_report(parsed.query)
         else:
-            self._serve_static(route)
+            last_segment = route.rsplit("/", 1)[-1]
+            if route == "/api" or route.startswith("/api/") or "." in last_segment:
+                self._serve_static(route)
+            else:
+                # SPA 路由（/project、/project/1、/task/1、/run/1/result 等）
+                # 统一回退到前端入口，由 React 根据 pathname 渲染对应视图。
+                self._serve_static("/index.html")
 
     def _serve_report(self, query: str) -> None:
         """Download a saved analysis report by filename."""
