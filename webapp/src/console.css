@@ -179,6 +179,39 @@ select option {
   .search-input { width: 100%; }
 }
 
+/* ---------- 设置页：左侧竖排 Tab + 右侧内容 ---------- */
+.settings-layout { display: flex; align-items: flex-start; gap: 16px; }
+.settings-tabs {
+  flex: none; width: 196px;
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  position: sticky; top: calc(var(--topbar-h) + 16px);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.settings-tab {
+  width: 100%; text-align: left; padding: 9px 12px;
+  font: inherit; font-size: 13.5px; color: var(--muted);
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+}
+.settings-tab:hover:not(:disabled) {
+  background: var(--surface-2); color: var(--text); border-color: transparent;
+}
+.settings-tab.active,
+.settings-tab.active:hover:not(:disabled) {
+  background: var(--accent-soft); color: var(--accent-strong);
+  border-color: var(--accent-border); font-weight: 650;
+}
+.settings-panel { flex: 1; min-width: 0; }
+html[data-style="b"] .settings-tabs { top: calc(56px + var(--topbar-h) + 16px); }
+@media (max-width: 720px) {
+  .settings-layout { flex-direction: column; align-items: stretch; }
+  .settings-tabs {
+    width: auto; position: static; flex-direction: row;
+    overflow-x: auto; padding: 6px;
+  }
+  .settings-tab { width: auto; flex: none; white-space: nowrap; text-align: center; }
+}
+
 /* ---------- offline banner ---------- */
 #banner {
   display: none;
@@ -334,11 +367,21 @@ a.btn-link:hover { border-color: var(--accent); color: var(--accent-strong); }
 }
 .cap-card.scan { color: var(--accent-strong); }
 /* 只读能力地图的叶子：无勾选框，用圆点标注实现状态 */
-.map-leaf { cursor: default; }
+.settings-cap-tree { grid-template-columns: 1fr; }
+.settings-cap-tree .cap-group.open > .children { max-height: none; overflow: visible; }
+.map-leaf { cursor: default; align-items: flex-start; gap: 10px; padding: 7px 8px; }
 .map-leaf:hover { background: transparent; border-color: transparent; }
-.map-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.map-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; margin-top: 6px; }
 .map-dot.done { background: var(--ok); }
 .map-dot.planned { background: var(--border-strong); }
+.map-main { flex: 1; min-width: 0; }
+.map-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.map-name { font-size: 13px; font-weight: 650; color: var(--text); }
+.map-head .cmd { white-space: normal; }
+.map-desc {
+  margin-top: 3px; font-size: 12.3px; line-height: 1.6;
+  color: var(--muted); word-break: break-word;
+}
 .cap-actions { margin-left: auto; display: flex; gap: 6px; }
 .hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
 
