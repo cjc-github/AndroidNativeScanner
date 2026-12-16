@@ -1,10 +1,10 @@
 # SOInsight 快速使用
 
-SOInsight（命令 `soinsight`）对 Linux/Android ELF 动态库（`.so`）做本地静态分析。本页只覆盖最简用法；完整参数、YAML 字段与设计细节见 `docs/archive/` 与 `design/`。
+SOInsight（命令 `soinsight`）对 Linux/Android ELF 动态库（`.so`）做本地静态分析。本页只覆盖最简用法；完整参数、YAML 字段与设计细节见 `docs/archive/` 与 `docs/design/`。
 
 ## 0. 一键启动（推荐）
 
-不想手动建环境、装依赖，用仓库根目录的启动脚本。它会自动判断 Python 版本（≥3.10）、创建/复用 `.venv`、按 `pip-mirrors.toml` 里的配置装依赖，然后启动本地 Web 控制台并在浏览器打开。
+不想手动建环境、装依赖，用仓库根目录的启动脚本。它会自动判断 Python 版本（≥3.10）、创建/复用 `.venv`、按 `backend/pip-mirrors.toml` 里的配置装依赖，然后启动本地 Web 控制台并在浏览器打开。
 
 ```bash
 # Linux / macOS
@@ -26,11 +26,11 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Port 9000
 脚本行为：
 
 - 已存在 `.venv` 就直接复用，不会每次重装；
-- 依赖按 `requirements.txt` 的哈希判断是否要重装，改过依赖清单才会重新安装；
-- 完整过程写入 `logs/start.log`，出问题直接贴这个文件；
-- 额外参数会透传给 `web/server.py`（`--port` / `--host` / `--timeout` / `--no-open`）。
+- 依赖按 `backend/requirements.txt` 的哈希判断是否要重装，改过依赖清单才会重新安装；
+- 完整过程写入 `backend/logs/start.log`，出问题直接贴这个文件；
+- 额外参数会透传给 `backend/server.py`（`--port` / `--host` / `--timeout` / `--no-open`）。
 
-换 pip 镜像源改 `pip-mirrors.toml` 的 `active` 一行即可，不用动脚本，详见 [pip 镜像源配置](pip-mirrors.md)。
+换 pip 镜像源改 `backend/pip-mirrors.toml` 的 `active` 一行即可，不用动脚本，详见 [pip 镜像源配置](pip-mirrors.md)。
 
 ## 1. 安装
 
@@ -39,7 +39,7 @@ powershell -ExecutionPolicy Bypass -File start.ps1 -Port 9000
 源码目录内免安装运行：
 
 ```bash
-PYTHONPATH=src python3 -m soinsight --help
+PYTHONPATH=backend/src python3 -m soinsight --help
 ```
 
 可编辑安装（推荐，先建虚拟环境）：
@@ -47,14 +47,14 @@ PYTHONPATH=src python3 -m soinsight --help
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -U pip setuptools wheel
-python -m pip install -e '.[dev]'
+python -m pip install -e './backend[dev]'
 soinsight --version
 ```
 
 国内网络装得慢时换镜像，例如阿里云：
 
 ```bash
-python -m pip install -e '.[dev]' -i https://mirrors.aliyun.com/pypi/simple/
+python -m pip install -e './backend[dev]' -i https://mirrors.aliyun.com/pypi/simple/
 ```
 
 其他镜像和切换方式见 [pip 镜像源配置](pip-mirrors.md)。
@@ -66,28 +66,28 @@ soinsight doctor
 soinsight modules list
 ```
 
-### 获取验证样本（`in/`）
+### 获取验证样本（`backend/in/`）
 
-集成测试与下文示例都引用 `in/libtest_demo.so` 这个真实 ELF 样本（32 位 ARM 动态库），它**随仓库提供**，新克隆即可直接跑端到端测试，无需下载。
+集成测试与下文示例都引用 `backend/in/libtest_demo.so` 这个真实 ELF 样本（32 位 ARM 动态库），它**随仓库提供**，新克隆即可直接跑端到端测试，无需下载。
 
 如需额外的跨架构样本，可运行获取脚本（这些较大的二进制被 `.gitignore` 排除，不入库）：
 
 ```bash
 # Linux / macOS
-python3 scripts/fetch_samples.py            # 下载缺失的样本
-python3 scripts/fetch_samples.py --verify   # 校验 in/ 下的全部样本
-python3 scripts/fetch_samples.py --list     # 查看样本清单
+python3 backend/scripts/fetch_samples.py            # 下载缺失的样本
+python3 backend/scripts/fetch_samples.py --verify   # 校验 backend/in/ 下的全部样本
+python3 backend/scripts/fetch_samples.py --list     # 查看样本清单
 
 # Windows（Python 3.10+，本机 py -3 指向 3.10）
-py -3 scripts/fetch_samples.py
+py -3 backend/scripts/fetch_samples.py
 ```
 
-脚本从 BusyBox 的公开多架构构建下载真实 ELF，逐个做 SHA-256 校验和 ELF 魔数检查后才写入 `in/`，按架构命名为 `busybox-armv7l.elf`、`busybox-i686.elf`、`busybox-mips.elf`、`busybox-armv8l.elf`；已入库的主样本 `libtest_demo.so` 只校验、不下载覆盖。
+脚本从 BusyBox 的公开多架构构建下载真实 ELF，逐个做 SHA-256 校验和 ELF 魔数检查后才写入 `backend/in/`，按架构命名为 `busybox-armv7l.elf`、`busybox-i686.elf`、`busybox-mips.elf`、`busybox-armv8l.elf`；已入库的主样本 `libtest_demo.so` 只校验、不下载覆盖。
 
-想测自己的库时，把任意真实 `.so` 复制到 `in/` 即可——测试和 Web 控制台的样本下拉都会识别它。样本就绪后运行：
+想测自己的库时，把任意真实 `.so` 复制到 `backend/in/` 即可——测试和 Web 控制台的样本下拉都会识别它。样本就绪后运行：
 
 ```bash
-python3 -m pytest tests/integration/test_implemented_capabilities.py
+cd backend && python3 -m pytest tests/integration/test_implemented_capabilities.py
 ```
 
 ## 3. 常用命令
@@ -138,55 +138,55 @@ soinsight scan libfoo.so
 powershell -ExecutionPolicy Bypass -File start.ps1   # Windows
 
 # 环境已就绪时，直接起服务
-python3 web/server.py             # 默认 http://127.0.0.1:8765，占用则顺延
-python3 web/server.py --port 9000 # 指定端口
-python3 web/server.py --no-open   # 不自动打开浏览器
+python3 backend/server.py         # 默认 http://127.0.0.1:8765，占用则顺延
+python3 backend/server.py --port 9000 # 指定端口
+python3 backend/server.py --no-open   # 不自动打开浏览器
 ```
 
-用浏览器打开提示的地址即可。支持三种目标来源：**拖拽 / 点击上传 .so 文件**、**填写服务器上已有的绝对路径**、**直接选 `in/` 目录里的样本**。分析后端就是 `soinsight` CLI（`--format json`），所以 CLI 能跑的能力，网页里都能跑。
+用浏览器打开提示的地址即可。支持三种目标来源：**拖拽 / 点击上传 .so 文件**、**填写服务器上已有的绝对路径**、**直接选 `backend/in/` 目录里的样本**。分析后端就是 `soinsight` CLI（`--format json`），所以 CLI 能跑的能力，网页里都能跑。
 
-`src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景。
+`backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景。
 
-主控制台前端是 React 应用，源码在 `webapp/`，构建产物已经提交，运行时不依赖 Node。需要改前端时：
+主控制台前端是 React 应用，源码在 `frontend/`，构建产物已经提交，运行时不依赖 Node。需要改前端时：
 
 ```bash
-cd webapp
+cd frontend
 npm install
-npm run build    # 类型检查 + 构建到 src/soinsight/web
+npm run build    # 类型检查 + 构建到 backend/src/soinsight/web
 npm run dev      # 本地开发，/api 代理到 127.0.0.1:8791
 ```
 
 > 仅监听本机 `127.0.0.1`，不上传任何数据到外部网络；非 ELF 文件或非法路径会被直接拒绝。
-> 分析结果 JSON 会存到 `reports/` 目录，「结果 JSON」Tab 里给出路径与下载入口，页面不内联渲染数 MB 的完整数据。
+> 分析结果 JSON 会存到 `backend/reports/` 目录，「结果 JSON」Tab 里给出路径与下载入口，页面不内联渲染数 MB 的完整数据。
 
 ## 注意事项
 
 - 六大模块共 46 项能力；架构上，ELF 解析覆盖 17 种 e_machine，指令解码覆盖 x86/x86-64/ARM/AArch64/MIPS/PowerPC/RISC-V/S390/SPARC/SuperH/68K（32 位 ARM 支持 Thumb），交叉引用的引用解析覆盖 x86/ARM/AArch64。已实现 **36/46** 项：`basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`、`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`、`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`；未实现的（AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）调用会返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 - `--module` 是严格展开（要求模块内能力全部已实现），日常请用 `--module-available`。
-- V1 旧入口仍可用：`python3 main.py libfoo.so`。
+- V1 旧入口仍可用：`python3 backend/main.py libfoo.so`。
 
 ## 目录批量扫描
 
 ```bash
-PYTHONPATH=src python3 -m soinsight scan libs/ --include '*.so'
-PYTHONPATH=src python3 -m soinsight scan libfoo.so libbar.so --enable basic.file
+PYTHONPATH=backend/src python3 -m soinsight scan libs/ --include '*.so'
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so libbar.so --enable basic.file
 ```
 
 `--include`/`--exclude` 按文件名或相对路径过滤，逐目标执行并聚合退出码。
 
 Web 控制台同样支持：服务器路径填目录即可批量分析，页面会按目标列出结果并给出汇总。
 
-`web/server.py` 与 `soinsight web` 是同一控制台的两个入口（实现都在包内 `soinsight/web/console.py`）。
+`backend/server.py` 与 `soinsight web` 是同一控制台的两个入口（实现都在包内 `soinsight/web/console.py`）。
 
 ## 污点函数库
 
 污点分析判断「数据从哪来、流到哪去」用的函数表是数据，可整份替换：
 
 ```bash
-PYTHONPATH=src python3 -m soinsight scan libfoo.so --taint-library my-taint.yaml
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --taint-library my-taint.yaml
 ```
 
-默认用 `configs/taint-functions.yaml`（13 个 source、20 个 sink、6 个 propagator）。格式与自定义方式见 README 的「污点函数库」一节。
+默认用 `backend/configs/taint-functions.yaml`（13 个 source、20 个 sink、6 个 propagator）。格式与自定义方式见 README 的「污点函数库」一节。
 
 ## CI 用法（Gate 与基线）
 
@@ -234,4 +234,4 @@ soinsight diff old.so new.so --format json
 - 原详细使用文档（快速开始/使用手册/命令参考/YAML 配置）：`docs/archive/`
 - 模块体系与 46 项能力清单：`docs/module-system.md`
 - 项目状态与路线图：`docs/project-status.md`
-- 设计与扩展开发：`design/design_v2.0.md`、`docs/extension-development.md`
+- 设计与扩展开发：`docs/design/design_v2.0.md`、`docs/extension-development.md`

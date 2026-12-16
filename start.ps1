@@ -5,8 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File start.ps1
 #   powershell -ExecutionPolicy Bypass -File start.ps1 -Port 9000
 #
-# 设计要点与 start.sh 一致：复用 .venv、按 requirements.txt 校验和跳过重复安装、
-# pip 镜像从 pip-mirrors.toml 读、日志写入 logs\start.log。
+# 设计要点与 start.sh 一致：复用 .venv、按 backend/requirements.txt 校验和跳过重复安装、
+# pip 镜像从 backend/pip-mirrors.toml 读、日志写入 backend\logs\start.log。
 
 [CmdletBinding()]
 param(
@@ -20,10 +20,10 @@ Push-Location $RootDir
 try {
     $VenvDir = Join-Path $RootDir ".venv"
     $VenvPy  = Join-Path $VenvDir "Scripts\python.exe"
-    $LogDir  = Join-Path $RootDir "logs"
+    $LogDir  = Join-Path $RootDir "backend\logs"
     $LogFile = Join-Path $LogDir "start.log"
-    $MirrorFile = Join-Path $RootDir "pip-mirrors.toml"
-    $ReqFile = Join-Path $RootDir "requirements.txt"
+    $MirrorFile = Join-Path $RootDir "backend\pip-mirrors.toml"
+    $ReqFile = Join-Path $RootDir "backend\requirements.txt"
     $Marker  = Join-Path $VenvDir ".deps-installed"
 
     New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -159,7 +159,7 @@ try {
         }
 
         Log "以可编辑模式安装项目本身…"
-        & $PythonExe -m pip install --disable-pip-version-check -e $RootDir @PipExtra
+        & $PythonExe -m pip install --disable-pip-version-check -e (Join-Path $RootDir "backend") @PipExtra
         if ($LASTEXITCODE -ne 0) {
             Warn "可编辑安装失败；Web 控制台仍可用，但 soinsight 命令可能未加入 PATH"
         }
@@ -183,7 +183,7 @@ try {
 
     # ------------------------------------------------------------ 启动
     Log "启动 Web 控制台 http://127.0.0.1:$Port"
-    & $PythonExe (Join-Path $RootDir "web\server.py") --port $Port
+    & $PythonExe (Join-Path $RootDir "backend\server.py") --port $Port
     if ($LASTEXITCODE -ne 0) {
         Die "Web 控制台退出，代码 $LASTEXITCODE。详情见 $LogFile"
     }

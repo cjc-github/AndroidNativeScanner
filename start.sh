@@ -4,9 +4,9 @@
 # 设计要点：
 # - 只依赖 bash + python3，不需要预装任何第三方工具；
 # - 已存在 .venv 就复用，避免每次重装；
-# - 依赖装过一次就跳过（用 .venv/.deps-installed 标记，改 requirements.txt 会自动失效）；
-# - pip 镜像从 pip-mirrors.toml 读，改配置不用改脚本；
-# - 所有输出同时落到 logs/start.log，出问题时可以直接贴这个文件。
+# - 依赖装过一次就跳过（用 .venv/.deps-installed 标记，改 backend/requirements.txt 会自动失效）；
+# - pip 镜像从 backend/pip-mirrors.toml 读，改配置不用改脚本；
+# - 所有输出同时落到 backend/logs/start.log，出问题时可以直接贴这个文件。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,10 +14,10 @@ cd "$ROOT_DIR"
 
 VENV_DIR="$ROOT_DIR/.venv"
 VENV_PY="$VENV_DIR/bin/python"
-LOG_DIR="$ROOT_DIR/logs"
+LOG_DIR="$ROOT_DIR/backend/logs"
 LOG_FILE="$LOG_DIR/start.log"
-MIRROR_FILE="$ROOT_DIR/pip-mirrors.toml"
-REQ_FILE="$ROOT_DIR/requirements.txt"
+MIRROR_FILE="$ROOT_DIR/backend/pip-mirrors.toml"
+REQ_FILE="$ROOT_DIR/backend/requirements.txt"
 MARKER="$VENV_DIR/.deps-installed"
 PORT="${SOINSIGHT_PORT:-8791}"
 
@@ -119,7 +119,7 @@ install_deps() {
     || die "依赖安装失败。可检查网络/镜像，或查看 $LOG_FILE"
 
   log "以可编辑模式安装项目本身（这样 soinsight 命令可直接用）…"
-  "$PYTHON" -m pip install --disable-pip-version-check -e "$ROOT_DIR" "${PIP_EXTRA[@]}" \
+  "$PYTHON" -m pip install --disable-pip-version-check -e "$ROOT_DIR/backend" "${PIP_EXTRA[@]}" \
     || warn "可编辑安装失败；Web 控制台仍可用，但 soinsight 命令可能未加入 PATH"
 
   printf '%s\n' "$(req_hash)" > "$MARKER"
@@ -138,4 +138,4 @@ fi
 
 # ---------------------------------------------------------------- 启动
 log "启动 Web 控制台 http://127.0.0.1:$PORT"
-exec "$PYTHON" "$ROOT_DIR/web/server.py" --port "$PORT" "$@"
+exec "$PYTHON" "$ROOT_DIR/backend/server.py" --port "$PORT" "$@"

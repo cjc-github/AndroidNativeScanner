@@ -45,7 +45,7 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
 
 ### Product Capability Layer
 
-位置：`src/soinsight/modules/`
+位置：`backend/src/soinsight/modules/`
 
 职责：
 
@@ -58,31 +58,31 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
 
 ### CLI Layer
 
-位置：`src/soinsight/cli/`
+位置：`backend/src/soinsight/cli/`
 
 职责：构建领域命令树、解析参数、选择模块/能力、映射输出和退出码。CLI 不包含分析逻辑。
 
 ### Application Layer
 
-位置：`src/soinsight/application/`
+位置：`backend/src/soinsight/application/`
 
 职责：解析目标、构造请求、调用 Runtime，并将领域异常转换为结构化响应。
 
 ### Core Layer
 
-位置：`src/soinsight/core/`
+位置：`backend/src/soinsight/core/`
 
 职责：统一模型、Analyzer/Rule/Profile SDK、DAG Planner、Scheduler、Context 和聚合。
 
 ### Analyzer Implementations
 
-位置：`src/soinsight/analyzers/`
+位置：`backend/src/soinsight/analyzers/`
 
 具体能力实现应注册与能力目录一致的 namespaced ID，例如 `basic.elf`。Analyzer 是内部最小执行单元，不是一级产品模块。
 
 ### Infrastructure Layer
 
-位置：`src/soinsight/infrastructure/`
+位置：`backend/src/soinsight/infrastructure/`
 
 隔离 YAML 配置仓库、subprocess、文件缓存、外部插件和序列化等易变化细节。`infrastructure/config` 当前提供类型化 Schema、原子写入、托管目录和活动配置指针。
 
@@ -107,7 +107,7 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
 
 ### Renderer Layer
 
-位置：`src/soinsight/renderers/`
+位置：`backend/src/soinsight/renderers/`
 
 把 `ApplicationResponse` 转换为 Text/JSON 等格式；不得重新执行分析。
 

@@ -8,23 +8,23 @@
 
 ## 一、已实现的功能点
 
-### 1. V1 分析流水线（`python3 main.py`， legacy 保留）
+### 1. V1 分析流水线（`python3 backend/main.py`， legacy 保留）
 
 | 功能 | 位置 | 说明 |
 |---|---|---|
-| ELF 头/段分析 | `src/analyzer/elf_analyzer.py` | 依赖外部 binutils（readelf） |
-| 符号分析 | `src/analyzer/symbol_analyzer.py` | 依赖 nm |
-| 字符串提取 | `src/analyzer/string_analyzer.py` + `src/utils.py` | 依赖 strings |
-| URL 提取 | `src/analyzer/url_analyzer.py` | 批量扫描内置 |
-| 敏感信息检测 | `src/analyzer/sensitive_analyzer.py` | 密码/密钥等模式 |
-| Base64 字符串检测 | `src/analyzer/base64_analyzer.py` | 含可解码校验 |
-| JNI 方法名解析 | `src/analyzer/jni_analyzer.py` | Java_ 前缀拆解 |
-| 单文件/目录批量扫描 | `src/cli.py` | `-j` 并行、`-t` 超时、`-o reports` 输出、`-q` |
+| ELF 头/段分析 | `backend/src/analyzer/elf_analyzer.py` | 依赖外部 binutils（readelf） |
+| 符号分析 | `backend/src/analyzer/symbol_analyzer.py` | 依赖 nm |
+| 字符串提取 | `backend/src/analyzer/string_analyzer.py` + `backend/src/utils.py` | 依赖 strings |
+| URL 提取 | `backend/src/analyzer/url_analyzer.py` | 批量扫描内置 |
+| 敏感信息检测 | `backend/src/analyzer/sensitive_analyzer.py` | 密码/密钥等模式 |
+| Base64 字符串检测 | `backend/src/analyzer/base64_analyzer.py` | 含可解码校验 |
+| JNI 方法名解析 | `backend/src/analyzer/jni_analyzer.py` | Java_ 前缀拆解 |
+| 单文件/目录批量扫描 | `backend/src/cli.py` | `-j` 并行、`-t` 超时、`-o reports` 输出、`-q` |
 | 分项 + 汇总报告 | `analysis_coordinator.py`、`safe_write_report` | 各 analyzer 独立报告 |
 
 ### 2. V2 框架层（`soinsight`，六大共享机制）
 
-- [x] 六大产品模块目录与命名空间：`basic`/`advanced`/`security`/`dynamic`/`ai`/`automation`，46 项能力 Catalog（`src/soinsight/modules/*/__init__.py`）
+- [x] 六大产品模块目录与命名空间：`basic`/`advanced`/`security`/`dynamic`/`ai`/`automation`，46 项能力 Catalog（`backend/src/soinsight/modules/*/__init__.py`）
 - [x] 领域化 CLI 命令树、`modules list/show`、`scan --module`（严格模式）与 `scan --module-available`（跨域展开）、隐藏 V1 兼容别名
 - [x] Target/Result/Finding/Diagnostic 统一模型（`core/models/`）
 - [x] Analyzer/Rule/Profile/Renderer SDK + Registry（`core/analyzer/`、`core/rules/`、`core/profiles/`）
@@ -63,7 +63,7 @@
 | `basic.disasm` | 可执行分节拆分、函数边界（符号优先 + x86-64/AArch64 序言扫描补齐）与 Capstone 指令解码；解码器缺失/架构不支持时降级为边界事实 | `analyzers/disasm.py` + `infrastructure/disasm.py` |
 | `basic.cfg` | 按函数构建控制流图：leader 切分基本块、`branch`/`cond`/`call`/`call_indirect`/`jump_indirect`/`fallthrough` 边分类、DFS 回边环检测；间接目标不猜测 | `analyzers/cfg.py` + `infrastructure/cfg.py` |
 | `basic.callgraph` | 调用点解析为 local/import/indirect；PLT 桩经自身 GOT 槽匹配 `.rela.*` 恢复导入符号名，间接调用不带 callee；`callers_of` 反向索引与 `external_calls` 汇总 | `analyzers/callgraph.py` + `infrastructure/callgraph.py` |
-| `basic.dataflow` | 函数内 use-def + 到达定义：按基本块聚合 `defs`/`uses`，`uses` 带 `reaching`；寄存器从操作数文本读取，子寄存器折叠到架构寄存器；前向数据流跨块传播。**另含参数可控性（污点）**：以 ABI 传参寄存器为源，跨基本块传播，调用点消费 tainted 参数时记录 `call-argument`；并按**污点函数库**（`configs/taint-functions.yaml`，可用 `--taint-library` 替换）识别 source/sink 调用，产出 source→caller→sink 的跨函数链路 | `analyzers/dataflow.py` + `infrastructure/dataflow.py` |
+| `basic.dataflow` | 函数内 use-def + 到达定义：按基本块聚合 `defs`/`uses`，`uses` 带 `reaching`；寄存器从操作数文本读取，子寄存器折叠到架构寄存器；前向数据流跨块传播。**另含参数可控性（污点）**：以 ABI 传参寄存器为源，跨基本块传播，调用点消费 tainted 参数时记录 `call-argument`；并按**污点函数库**（`backend/configs/taint-functions.yaml`，可用 `--taint-library` 替换）识别 source/sink 调用，产出 source→caller→sink 的跨函数链路 | `analyzers/dataflow.py` + `infrastructure/dataflow.py` |
 | `basic.dynamic` | 动态链接事实：依赖清单、`SONAME`、RPATH/RUNPATH、构造/析构入口、符号版本与需求、重定位与导入计数 | `analyzers/dynamic_link.py` + `infrastructure/elf/dynamic.py` |
 | `basic.xref` | 指令操作数到字符串字面量的交叉引用：逐函数重解码（x86 `rip-relative`/`absolute`、AArch64 `adr`/`adrp-add`/`register-load`、ARM 字面量池与 `movw`/`movt`），`exact`/`suffix` 匹配，控制流引用排除，寄存器追踪在写入与调用点失效；字符串表只收已加载的非代码分节，函数尺寸按分节裁剪 | `analyzers/xref.py` + `infrastructure/xref.py` |
 | `security.hardening` | PIE/NX/RELRO + 栈保护(Canary)/CFI/AArch64 PAC（基于 ELF/PHDR/符号表/GNU 属性） | `analyzers/security.py` |
@@ -107,9 +107,9 @@
 
 ### 5. Web 控制台（最新提交）
 
-- [x] `web/server.py`（薄包装）/ `soinsight/web/console.py`（实现）：stdlib HTTP 服务，`/api/health`、`/api/modules`、`/api/samples`、`/api/analyze`；单能力（`capability=`）、多选能力（`mode=multi` + `capabilities=a,b,c`，映射 CLI `scan --enable`）与组合（`modules=`）三种模式；服务器路径（traversal 校验）或二进制上传（`X-Filename`）；子进程调用 `python -m soinsight --format json` 并回传 ScanResult；`POST /api/cancel` 可终止正在运行的子进程（返回 `分析已取消` 而非等满超时），超时上限由 `--timeout` 控制并在 `/api/health` 的 `analysis_timeout_seconds` 暴露；另提供异步任务接口 `POST /api/jobs` + `GET /api/jobs/<id>/log?offset=`（实时轮询日志）+ `GET /api/jobs/<id>/result`（完整 JSON），供深度分析台页面使用
+- [x] `backend/server.py`（薄包装）/ `soinsight/web/console.py`（实现）：stdlib HTTP 服务，`/api/health`、`/api/modules`、`/api/samples`、`/api/analyze`；单能力（`capability=`）、多选能力（`mode=multi` + `capabilities=a,b,c`，映射 CLI `scan --enable`）与组合（`modules=`）三种模式；服务器路径（traversal 校验）或二进制上传（`X-Filename`）；子进程调用 `python -m soinsight --format json` 并回传 ScanResult；`POST /api/cancel` 可终止正在运行的子进程（返回 `分析已取消` 而非等满超时），超时上限由 `--timeout` 控制并在 `/api/health` 的 `analysis_timeout_seconds` 暴露；另提供异步任务接口 `POST /api/jobs` + `GET /api/jobs/<id>/log?offset=`（实时轮询日志）+ `GET /api/jobs/<id>/result`（完整 JSON），供深度分析台页面使用
 - [x] 静态资源白名单：`_serve_static` 只放行 `CONTENT_TYPES` 里的扩展名，`server.py` / `start-web.bat` / `__pycache__/*.pyc` 等文件返回 404（此前可被直接下载源码）
-- [x] `src/soinsight/web/index.html`：拖拽上传/样本下拉/服务器路径三种目标来源（**服务器路径可为目录，按 `--include`/`--exclude` 批量展开**，结果区按目标分列并给出汇总）；能力清单由 `/api/health` 的 `registered_analyzers` 动态生成（中文名映射见 `CAP_META`，未知 id 回退显示原名），支持任意多选 + 全选/清空，另带一个组合 scan 开关；结果区为横向 Tab（概览 / 每个 Analyzer 一页 / 原始 JSON），Tab 标签用中文名 + Analyzer ID，两端 `‹ ›` 箭头与 ←/→ 键切换，`aria-selected` 与 roving tabindex 同步；重跑前自动清空上一次结果；运行中可点「停止分析」取消；计时显示「已用 X s / 上限 Y s」，超时与取消分别给出明确提示；勾选的能力与服务器路径写入 `localStorage`，刷新后自动恢复；每个 Analyzer 面板内附「文本化结果」折叠块
+- [x] `backend/src/soinsight/web/index.html`：拖拽上传/样本下拉/服务器路径三种目标来源（**服务器路径可为目录，按 `--include`/`--exclude` 批量展开**，结果区按目标分列并给出汇总）；能力清单由 `/api/health` 的 `registered_analyzers` 动态生成（中文名映射见 `CAP_META`，未知 id 回退显示原名），支持任意多选 + 全选/清空，另带一个组合 scan 开关；结果区为横向 Tab（概览 / 每个 Analyzer 一页 / 原始 JSON），Tab 标签用中文名 + Analyzer ID，两端 `‹ ›` 箭头与 ←/→ 键切换，`aria-selected` 与 roving tabindex 同步；重跑前自动清空上一次结果；运行中可点「停止分析」取消；计时显示「已用 X s / 上限 Y s」，超时与取消分别给出明确提示；勾选的能力与服务器路径写入 `localStorage`，刷新后自动恢复；每个 Analyzer 面板内附「文本化结果」折叠块
 - [x] 结果导出：符号表（按当前搜索/语言筛选）与发现项可一键导出 CSV（UTF-8 BOM，Excel 直接打开不乱码；以 `= + - @` 开头的单元格做公式注入转义）
 - [x] 左侧导航为竖排图标菜单（图标在上、文字在下，选中项整块高亮）：总览 / 项目管理 / 任务管理 / 分析结果 / 设置；窄屏（≤860px）自动降级为顶部横向条；「设置」页展示当前偏好（分析模式 / 已选能力 / 服务器路径 / 当前项目）并可一键清除 `localStorage` 偏好（不影响 SQLite 里的项目与任务），同时列出 `/api/health` 给出的运行环境事实（版本 / Python / 平台 / 仓库根目录 / 已注册 Analyzer 数 / 超时上限）
 - [x] 总览页（`data-view="overview"`，默认落地视图）：头部简介 + 快捷操作（新建项目 / 项目管理 / 任务管理 / 深度分析台）；「数据与能力」指标卡展示项目 / 任务 / 成功率 / 运行与排队中的分析 / 高危+严重 / 发现项 / 平均耗时 / 已注册 Analyzer；`GET /api/overview` 一次返回近 14 天任务与发现项趋势、全库严重级别分布、最近 5 条失败任务及原因、每个项目的最近扫描时间与状态（超过 7 天标记陈旧）；「最近任务」取最新 5 条，可点「查看」回放结果；未连接服务时显示提示条 + 「重新检测连接」，并回退到内存中的基础计数；原独立「关于」页的能力链路、已验证事实与两层架构说明整合到本页底部，信息不丢失
@@ -121,15 +121,15 @@
 - [x] 全局反馈与交互细节：错误 / 成功 / 提示统一走右下角 toast（旧 error-box 只在项目管理面板内可见，其他视图操作失败看不到，已废弃）；所有弹窗支持 Esc 关闭（分析运行中不关向导）与点击遮罩关闭；创建 / 保存 / 删除成功均有 toast 反馈；「清除本地偏好」从原生 confirm 改为统一确认对话框；项目列表头部带搜索框（名称 / 描述子串过滤）；项目与任务列表空态为居中引导块（一键新建 / 去项目管理）；窄屏（≤860px）隐藏表格描述列
 - [x] 项目/任务列表的健壮性细节：行尾三点菜单在表格最后一行时自动向上弹出（表格容器为横向滚动设了 `overflow`，会纵向裁剪绝对定位的下拉）；Esc 可关闭三点菜单；超长项目名 / 任务名 / 描述最多显示两行并带 `title` 悬浮全文；分页页码超过 7 页时折叠为 `1 … 4 5 6 … 20`，避免几十个按钮铺满整行
 
-- [x] `src/soinsight/web/so-scan.html`：独立"深度分析台"页面——选择 .so 文件（点击/拖拽）→ 一键启动全量 scan → 实时滚动日志 → 结果摘要（退出码/耗时/风险分档/发现项计数/能力状态 chips（按结果动态生成）+ 文件/ELF/符号/字符串/风险/发现项分区 + 每个 Analyzer 的「文本化结果」区块）→ 下载 JSON；控制台头部提供入口链接
-- [x] `web/start-web.bat` Windows 启动脚本；云端适配（`PORT`/`0.0.0.0` + `requirements.txt`）
+- [x] `backend/src/soinsight/web/so-scan.html`：独立"深度分析台"页面——选择 .so 文件（点击/拖拽）→ 一键启动全量 scan → 实时滚动日志 → 结果摘要（退出码/耗时/风险分档/发现项计数/能力状态 chips（按结果动态生成）+ 文件/ELF/符号/字符串/风险/发现项分区 + 每个 Analyzer 的「文本化结果」区块）→ 下载 JSON；控制台头部提供入口链接
+- [x] `backend/start-web.bat` Windows 启动脚本；云端适配（`PORT`/`0.0.0.0` + `backend/requirements.txt`）
 
 本地集成测试通过：上传、路径安全、静态资源白名单（源码不可下载）、非 ELF（exit 5 `INVALID_ELF`）、错误 400/403/404、取消与超时终止子进程等均覆盖。
 
 ### 6. 构建、脚本与测试
 
-- [x] 可编辑安装（`setup.py`/`setup.cfg`）与 console script；Wheel 构建脚本 `scripts/build_cli.sh`（`--install` 一键）
-- [x] 自动化测试套件（`tests/unit` + `tests/integration`）：完整 dev 环境（含 `cpp_demangle`/`pyelftools`）**900+ passed**（跳过均为参考 demangler 自身无法解析的 C/JNI 符号，预期）；缺 `cpp_demangle` 的普通环境会整模块跳过 `test_demangler_oracle.py`（`PYTHONPATH=src pytest` 可直接跑）。确切用例数由 `tests/unit/test_document_consistency.py` 与代码实时比对，不在此处写死
+- [x] 可编辑安装（`backend/setup.py`/`backend/setup.cfg`）与 console script；Wheel 构建脚本 `backend/scripts/build_cli.sh`（`--install` 一键）
+- [x] 自动化测试套件（`backend/tests/unit` + `backend/tests/integration`）：完整 dev 环境（含 `cpp_demangle`/`pyelftools`）**900+ passed**（跳过均为参考 demangler 自身无法解析的 C/JNI 符号，预期）；缺 `cpp_demangle` 的普通环境会整模块跳过 `test_demangler_oracle.py`（`cd backend && pytest` 可直接跑）。确切用例数由 `backend/tests/unit/test_document_consistency.py` 与代码实时比对，不在此处写死
 - [x] 文档守卫测试 `test_documentation_status.py`（防止文档与实现漂移）
 
 ---
@@ -171,10 +171,10 @@
 
 - [ ] **License 文件**：公开分发前必须补齐
 - [x] **CI**：已建立 `.github/workflows/tests.yml`，自动运行 pyflakes 与完整测试套件
-- [ ] **V1 测试**：`main.py`/`src/cli.py`/`src/analyzer/*` 零测试覆盖
+- [ ] **V1 测试**：`backend/main.py`/`backend/src/cli.py`/`backend/src/analyzer/*` 零测试覆盖
 - [ ] **V1/V2 Golden 回归**：无跨版本结果对照机制
 - [ ] **安装/升级/卸载与安全说明**：README 缺少三件套说明
-- [ ] **`in/` 25MB 验证样本**：被 `.gitignore` 忽略，真实库审计结论在新克隆无法复现
+- [ ] **`backend/in/` 25MB 验证样本**：被 `.gitignore` 忽略，真实库审计结论在新克隆无法复现
 - [x] **`.workbuddy/`**：已纳入版本跟踪，作为内部记录保留
 
 ### 4. 能力边界（即便已实现，也存在声明的限制）
@@ -189,7 +189,7 @@
 
 ## 三、使用建议
 
-- 验证已实现能力：`PYTHONPATH=src python3 -m soinsight scan libfoo.so --module-available basic,security`
+- 验证已实现能力：`PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available basic,security`
 - 查询能力目录：`soinsight modules list`（已实现/外壳一目了然）
 - 详细状态与验收标准：`docs/project-status.md`
 - 迁移映射：`docs/migration-v1-to-v2.md`

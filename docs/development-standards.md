@@ -17,7 +17,7 @@
 1. **在真实样本上验证。** 合成夹具会让"测试通过但功能是死的"。
    本项目有过一次真实教训：控制流平坦化检测的单测喂的是手工构造的字典，
    而真实 CFG 的块出度最多 2，判据"出度 ≥ 4"永远不成立——测试绿了，功能从未生效。
-   现在端到端检查一律跑 `in/libtest_demo.so`。
+   现在端到端检查一律跑 `backend/in/libtest_demo.so`。
 2. **声明与实现一致。** 能力清单里勾了就是实现了；文档里的数字、名称、
    能力状态必须与代码一致。这条由 §5 的守卫强制。
 3. **每个提交独立可用。** 一个提交只依赖它之前的提交，不能依赖后面的。
@@ -27,11 +27,11 @@
 
 ## 1. 静态检查：pyflakes 全量零告警
 
-**标准**：`python -m pyflakes src/soinsight/ tests/` 的输出必须为空，
+**标准**：`python -m pyflakes backend/src/soinsight/ backend/tests/` 的输出必须为空，
 未定义名、未使用导入/变量、重复字典键、无占位符 f-string 等全部告警都阻断提交。
 
 ```bash
-python -m pyflakes src/soinsight/ tests/     # 应无任何输出
+python -m pyflakes backend/src/soinsight/ backend/tests/     # 应无任何输出
 ```
 
 **为什么**：未定义名是真 bug（本项目的 `cli/main.py` 曾漏导入
@@ -41,7 +41,7 @@ python -m pyflakes src/soinsight/ tests/     # 应无任何输出
 `relocations.py` 的重复键 `23` 就同时代表 `GOT32` 和 32 位 ARM 的
 `RELATIVE`，现已按 ELF machine 分开解析。
 
-**执行方式**：由 `tests/unit/test_pyflakes_clean.py` 与
+**执行方式**：由 `backend/tests/unit/test_pyflakes_clean.py` 与
 `.github/workflows/tests.yml` 在每次测试/CI 中守卫。
 
 ---
@@ -52,13 +52,13 @@ python -m pyflakes src/soinsight/ tests/     # 应无任何输出
 两个条件：配置显式授权 **且** 执行器构造时显式 opt-in。
 
 ```python
-# src/soinsight/infrastructure/execution.py
+# backend/src/soinsight/infrastructure/execution.py
 class SubprocessSandboxExecutor:
     def __init__(self, sandbox, *, allow_execution: bool = False):
         ...
 ```
 
-**执行方式**：`tests/unit/test_change_audit.py` 第 2 项扫描全部动态族源码，
+**执行方式**：`backend/tests/unit/test_change_audit.py` 第 2 项扫描全部动态族源码，
 断言其中不出现 `subprocess.` / `os.system` / `os.popen` / `Popen`。
 这条守卫是自动化的，不要靠人肉检查。
 
@@ -104,10 +104,10 @@ class SubprocessSandboxExecutor:
 
 | 守卫 | 文件 | 检查什么 |
 |---|---|---|
-| 能力清单 | `tests/unit/test_readme_capability_list.py` | README 里 46 项能力的勾选状态与注册表**双向**一致；汇总表合计正确 |
-| 文档数字 | `tests/unit/test_document_consistency.py` | 文档里的能力数与代码实时重算的结果一致；README 逐项对照 |
-| 文档形状 | `tests/unit/test_documentation_status.py` | 文档里不出现"具体 Analyzer 迁移尚未开始"这类过期表述 |
-| 变更审计 | `tests/unit/test_change_audit.py` | 新能力可达、动态族零执行、单一 Web 实现、报告合并两侧发现项、污点链路闭环、无死代码、CLI 无未定义名 |
+| 能力清单 | `backend/tests/unit/test_readme_capability_list.py` | README 里 46 项能力的勾选状态与注册表**双向**一致；汇总表合计正确 |
+| 文档数字 | `backend/tests/unit/test_document_consistency.py` | 文档里的能力数与代码实时重算的结果一致；README 逐项对照 |
+| 文档形状 | `backend/tests/unit/test_documentation_status.py` | 文档里不出现"具体 Analyzer 迁移尚未开始"这类过期表述 |
+| 变更审计 | `backend/tests/unit/test_change_audit.py` | 新能力可达、动态族零执行、单一 Web 实现、报告合并两侧发现项、污点链路闭环、无死代码、CLI 无未定义名 |
 
 ### 5.1 不要写死会变的数字
 
@@ -125,7 +125,7 @@ class SubprocessSandboxExecutor:
 ### 5.2 文档命名跟着代码走
 
 代码路径变了，文档里的路径也要改。本项目把控制台移进包内后，
-`web/index.html` → `src/soinsight/web/index.html`，文档同步更新。
+`web/index.html` → `backend/src/soinsight/web/index.html`，文档同步更新。
 
 ---
 
@@ -135,16 +135,16 @@ class SubprocessSandboxExecutor:
 必须走到同一份代码。
 
 本项目曾有两套 Web 控制台（包内 10KB 的简易页 + 仓库根 41KB 的完整页），
-`soinsight web` 指向旧的那套。现在完整实现在 `src/soinsight/web/console.py`，
-仓库根的 `web/server.py` 是薄包装，四个启动脚本都调用它。
+`soinsight web` 指向旧的那套。现在完整实现在 `backend/src/soinsight/web/console.py`，
+`backend/server.py` 是薄包装，四个启动脚本都调用它。
 
 **资源不要留重复副本**：控制台页面只保留包内一份，打包时随包带走。
 
-主控制台前端源码唯一保存在 `webapp/`（Vite + React + TypeScript）。包内的
-`src/soinsight/web/index.html` 与 `assets/` 是 `npm run build` 的产物，运行时
-不需要 Node；不要手改构建产物，改前端请改 `webapp/src/` 后重新构建。
+主控制台前端源码唯一保存在 `frontend/`（Vite + React + TypeScript）。包内的
+`backend/src/soinsight/web/index.html` 与 `assets/` 是 `npm run build` 的产物，运行时
+不需要 Node；不要手改构建产物，改前端请改 `frontend/src/` 后重新构建。
 
-**执行方式**：`tests/unit/test_change_audit.py` 第 4 项检查包内没有第二个
+**执行方式**：`backend/tests/unit/test_change_audit.py` 第 4 项检查包内没有第二个
 `server.py`、没有重复的模板目录、仓库根没有重复的页面副本。
 
 ---
@@ -207,7 +207,7 @@ zero while still catching the classic shape.
 # 逐个提交跑测试
 git rev-list --reverse <base>..HEAD | while read sha; do
   git checkout -q "$sha"
-  python -m pytest tests -q || echo "FAIL: $sha"
+  (cd backend && python -m pytest -q) || echo "FAIL: $sha"
 done
 git checkout -q main
 ```
@@ -238,19 +238,19 @@ grep 一次依赖包的版本历史，确认下限对得上。
 
 ```bash
 # 1. 全量测试
-python -m pytest tests -q
+cd backend && python -m pytest -q
 
 # 2. 静态检查（必须无任何输出）
-python -m pyflakes src/soinsight/ tests/
+cd backend && python -m pyflakes src/soinsight/ tests/
 
 # 3. 守卫（文档/清单/审计）
-python -m pytest tests/unit/test_change_audit.py \
-                 tests/unit/test_document_consistency.py \
-                 tests/unit/test_readme_capability_list.py \
-                 tests/unit/test_documentation_status.py -q
+cd backend && python -m pytest unit/test_change_audit.py \
+                 unit/test_document_consistency.py \
+                 unit/test_readme_capability_list.py \
+                 unit/test_documentation_status.py -q
 
 # 4. 真实样本上的行为
-python -m soinsight scan in/libtest_demo.so \
+PYTHONPATH=backend/src python -m soinsight scan backend/in/libtest_demo.so \
     --module-available basic,advanced,security,dynamic --format json
 
 # 5. 打包后的东西仍然可用

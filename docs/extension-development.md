@@ -8,7 +8,7 @@
 basic / advanced / security / dynamic / ai / automation
 ```
 
-如果是已有能力，在对应目录使用稳定 ID；如果确实需要新增能力，先更新 `src/soinsight/modules/<domain>/__init__.py` 和 `docs/module-system.md`。不要把 Analyzer、Rule、Renderer 或某个第三方工具名称新增为一级产品模块。
+如果是已有能力，在对应目录使用稳定 ID；如果确实需要新增能力，先更新 `backend/src/soinsight/modules/<domain>/__init__.py` 和 `docs/module-system.md`。不要把 Analyzer、Rule、Renderer 或某个第三方工具名称新增为一级产品模块。
 
 ## 2. Analyzer ID
 
@@ -100,7 +100,7 @@ class DangerousApiAnalyzer(Analyzer):
 
 ## 5. 注册内置 Analyzer
 
-在 `src/soinsight/analyzers/builtin.py` 集中注册：
+在 `backend/src/soinsight/analyzers/builtin.py` 集中注册：
 
 ```python
 from .file import FileAnalyzer
@@ -114,8 +114,8 @@ def register_builtin_analyzers(registry):
 验证：
 
 ```bash
-PYTHONPATH=src python3 -m soinsight plugins list
-PYTHONPATH=src python3 -m soinsight basic file README.md --format json
+PYTHONPATH=backend/src python3 -m soinsight plugins list
+PYTHONPATH=backend/src python3 -m soinsight basic file README.md --format json
 ```
 
 ## 6. 调用外部工具
@@ -219,7 +219,7 @@ for symbol in elf.symbols_from(".dynsym"):
 
 - 解析器对越界/截断的表按“未知”降级（返回空），只有魔法、类和入口大小非法才抛 `ElfFormatError`；
 - `demangle()` 与 `decode_jni_symbol()` 永不抛异常，无法解释时原样返回，不做类型猜测；
-- demangler 输出与 GNU `c++filt` 对齐（模板闭合前的空格规则、special-name 用自己的可读写法）；改 demangler 行为时同步更新 `tests/unit/test_demangler.py` 向量与 `tests/unit/test_demangler_oracle.py` 语料；
+- demangler 输出与 GNU `c++filt` 对齐（模板闭合前的空格规则、special-name 用自己的可读写法）；改 demangler 行为时同步更新 `backend/tests/unit/test_demangler.py` 向量与 `backend/tests/unit/test_demangler_oracle.py` 语料；
 - 跨模块只通过 `AnalysisContext` 消费 `basic.symbols` 等上游结果。
 
 ## 8b. 扩展污点函数库
@@ -265,8 +265,8 @@ sink = library.find_sink("my_write")
 - 表文件缺失或格式错误只产生一条 `DATAFLOW_TAINT_LIBRARY_INVALID` 警告，其余分析照常；
 - 用 `--taint-library PATH`（CLI）或 `capability_options.basic.dataflow.taint_library`
   （YAML）替换默认表；
-- 内置表在 `configs/taint-functions.yaml`，改动它时同步更新
-  `tests/unit/test_taint_library.py`。
+- 内置表在 `backend/configs/taint-functions.yaml`，改动它时同步更新
+  `backend/tests/unit/test_taint_library.py`。
 
 ## 9. Renderer
 
@@ -307,9 +307,9 @@ class MarkdownRenderer(Renderer):
 提交前运行：
 
 ```bash
-PYTHONPATH=src python3 -m pytest -q
-python3 -m compileall -q src/soinsight
-./scripts/build_cli.sh
+cd backend && python3 -m pytest -q
+cd .. && python3 -m compileall -q backend/src/soinsight
+./backend/scripts/build_cli.sh
 git diff --check
 ```
 
@@ -335,4 +335,4 @@ def create_analyzers():
     return MyAnalyzer()
 ```
 
-安装该包后，`soinsight plugins list` 会显示自动加载的插件 Analyzer。内置 Analyzer 仍通过 `src/soinsight/analyzers/builtin.py` 注册；entry point 加载发生在 CLI 构造默认注册表时。
+安装该包后，`soinsight plugins list` 会显示自动加载的插件 Analyzer。内置 Analyzer 仍通过 `backend/src/soinsight/analyzers/builtin.py` 注册；entry point 加载发生在 CLI 构造默认注册表时。

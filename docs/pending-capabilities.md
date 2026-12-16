@@ -32,7 +32,7 @@
 
 五项能力均已实现（`hardening`/`dangerous-api`/`vulnerability`/`risk`/`dynamic-loading`），无外壳欠账。剩余演进点：
 
-- **调用点证据**（✅ 已完成）：`basic.callgraph` 已作为 `security.dangerous-api` 的软依赖接入，导入型命中带调用点数量与地址，证据标 `call-site`，并随 `security.vulnerability` 的证据链传递；无调用图时保持 `linkage`。**参数可控性**已落地：`basic.dataflow` 的污点传播 + 可配置污点函数库 `configs/taint-functions.yaml` 接通 source→caller→sink 跨函数链路；真实运行时参数仍需动态采集器验证。
+- **调用点证据**（✅ 已完成）：`basic.callgraph` 已作为 `security.dangerous-api` 的软依赖接入，导入型命中带调用点数量与地址，证据标 `call-site`，并随 `security.vulnerability` 的证据链传递；无调用图时保持 `linkage`。**参数可控性**已落地：`basic.dataflow` 的污点传播 + 可配置污点函数库 `backend/configs/taint-functions.yaml` 接通 source→caller→sink 跨函数链路；真实运行时参数仍需动态采集器验证。
 - **软依赖（order-only dependency）**（✅ 已完成，见 §7 D1）：调度器已支持 `optional_requires`。`security.risk` 仍然保持硬依赖并在非 ELF 目标上整体跳过——空集上的风险分没有解释力，「缺上游就不给分数」比「给 0 分」更诚实；这是有意的设计选择，不是待办。
 
 ---
@@ -152,9 +152,9 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 
 ```bash
 # 能力目录与实现状态一目了然
-PYTHONPATH=src python3 -m soinsight modules list
+PYTHONPATH=backend/src python3 -m soinsight modules list
 # 外壳行为（未实现能力返回 ANALYSIS_PLAN_ERROR，退出码 3）
-PYTHONPATH=src python3 -m soinsight dynamic trace libfoo.so
+PYTHONPATH=backend/src python3 -m soinsight dynamic trace libfoo.so
 # 已实现能力全量链路
-PYTHONPATH=src python3 -m soinsight scan libfoo.so --module-available basic,security,advanced
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available basic,security,advanced
 ```

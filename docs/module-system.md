@@ -2,7 +2,7 @@
 
 ## 1. 模块定义
 
-SOInsight V2 以 `design/design_v2.0.md` 为唯一主设计基线。一级模块固定为六个能力域：
+SOInsight V2 以 `docs/design/design_v2.0.md` 为唯一主设计基线。一级模块固定为六个能力域：
 
 | 模块 ID | 中文名 | 能力数 | CLI 前缀 | 定位 |
 |---|---|---:|---|---|
@@ -162,10 +162,10 @@ Web 控制台有**两个入口**，指向同一份实现（`soinsight/web/consol
 
 | 入口 | 前端 | 结果渲染 | 启动方式 |
 | --- | --- | --- | --- |
-| 仓库根 `web/server.py`（薄包装） | `src/soinsight/web/index.html`（自绘卡片 + Tab） | 前端按 `basic.jni` 等逐个渲染 | `./start.sh`、`web/start-web.sh`、`web/start-web.bat` |
-| 包内 `src/soinsight/web/server.py` | `src/soinsight/web/templates/index.html` | **服务端 HTML Renderer** | `soinsight web` |
+| `backend/server.py`（薄包装） | `backend/src/soinsight/web/index.html`（Vite 构建的 React 控制台） | 前端按 Analyzer 逐个渲染 | `./start.sh`、`backend/start-web.sh`、`backend/start-web.bat` |
+| `soinsight web`（包内入口） | 同上 | 同上 | `soinsight web` |
 
-两者都调用同一套分析器，能力列表都从注册表动态生成（`basic.jni` 默认勾选）。差别在结果呈现：前者由前端渲染 `renderJniData` 等函数，后者直接插入服务端生成的 HTML，因此 **HTML Renderer 必须覆盖到每个分析器**，否则该分析器在 `soinsight web` 里完全不可见。HTML Renderer 现为 `basic.symbols` 与 `basic.jni` 写了专门段落，其余分析器走通用字段列表兜底——报告里因此不会出现「某个分析器不见了」的情况。
+两个入口运行同一份实现（`backend/src/soinsight/web/console.py`）和同一份前端构建产物，能力列表都从注册表动态生成。
 
 `automation.binary-diff` 比较 two ELF 镜像的**已定义函数符号集**（`diff OLD NEW` 或 YAML `binary_diff.old_path`/`new_path`）：按 mangled name 匹配，报告新增/移除/移动（同地址不同）/大小变化，函数体级与 CFG 级对比不在此能力范围。它是双输入能力：不进默认扫描集，单独通过 `diff` 命令或显式 `--enable` 运行。纯静态，秒级出结果。
 
@@ -230,7 +230,7 @@ automation.harness
 
 已实现：
 
-- 六大模块注册目录 `src/soinsight/modules/`；
+- 六大模块注册目录 `backend/src/soinsight/modules/`；
 - 46 项能力定义及命名空间校验；
 - 软依赖（`optional_requires`）调度、软依赖缺席降级与按参与依赖分键的缓存；
 - 领域命令树；

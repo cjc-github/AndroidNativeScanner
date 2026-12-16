@@ -1,0 +1,4 @@
+include pip-mirrors.toml
+include configs/*.yaml
+recursive-include src/soinsight/web *.html *.css *.js
+recursive-include src/soinsight/configs *.yaml

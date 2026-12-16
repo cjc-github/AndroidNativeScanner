@@ -4,7 +4,7 @@
 
 | 需求 | 推荐入口 |
 |---|---|
-| 立即使用已有 `.so` 扫描功能 | V1：`python3 main.py` |
+| 立即使用已有 `.so` 扫描功能 | V1：`python3 backend/main.py` |
 | 查看或开发六大模块 CLI 框架 | V2：`python3 -m soinsight` / `soinsight` |
 | 新增长期维护能力 | V2 namespaced Analyzer SDK |
 
@@ -19,20 +19,20 @@ V2 目前不能替代 V1 的真实扫描能力。
 ## 3. 无安装运行 V2
 
 ```bash
-PYTHONPATH=src python3 -m soinsight --version
-PYTHONPATH=src python3 -m soinsight --help
-PYTHONPATH=src python3 -m soinsight modules list
-PYTHONPATH=src python3 -m soinsight modules show basic
-PYTHONPATH=src python3 -m soinsight doctor
+PYTHONPATH=backend/src python3 -m soinsight --version
+PYTHONPATH=backend/src python3 -m soinsight --help
+PYTHONPATH=backend/src python3 -m soinsight modules list
+PYTHONPATH=backend/src python3 -m soinsight modules show basic
+PYTHONPATH=backend/src python3 -m soinsight doctor
 ```
 
 尝试一个领域命令：
 
 ```bash
-PYTHONPATH=src python3 -m soinsight basic elf README.md --format json
+PYTHONPATH=backend/src python3 -m soinsight basic elf README.md --format json
 ```
 
-当前 `basic.elf` Analyzer 已实现：对 README.md 这类非 ELF 目标会返回 `INVALID_ELF` 诊断（整体状态 `partial`）；对真实 ELF（如 `in/libtest_demo.so`）会输出头部解析结果。
+当前 `basic.elf` Analyzer 已实现：对 README.md 这类非 ELF 目标会返回 `INVALID_ELF` 诊断（整体状态 `partial`）；对真实 ELF（如 `backend/in/libtest_demo.so`）会输出头部解析结果。
 
 ## 4. 安装开发版本
 
@@ -42,7 +42,7 @@ PYTHONPATH=src python3 -m soinsight basic elf README.md --format json
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip setuptools wheel
-python -m pip install -e .
+python -m pip install -e ./backend
 soinsight --help
 soinsight modules list
 ```
@@ -51,8 +51,8 @@ soinsight modules list
 
 ```bash
 # 若已激活 .venv，可直接复用该环境
-python -m pip install -e '.[dev]'
-python -m pytest -q
+python -m pip install -e './backend[dev]'
+cd backend && python -m pytest -q
 ```
 
 ## 5. 构建 CLI Wheel
@@ -60,32 +60,32 @@ python -m pytest -q
 推荐命令：
 
 ```bash
-./scripts/build_cli.sh
+./backend/scripts/build_cli.sh
 ```
 
 脚本会构建 Wheel、校验 `soinsight` CLI、六大模块包和 console entry point，并执行源码树版本冒烟测试。默认产物：
 
 ```text
-dist/soinsight-2.0.0.dev0-py3-none-any.whl
+backend/dist/soinsight-2.0.0.dev0-py3-none-any.whl
 ```
 
 安装产物：
 
 ```bash
-python -m pip install --force-reinstall dist/soinsight-*.whl
+python -m pip install --force-reinstall backend/dist/soinsight-*.whl
 soinsight --version
 ```
 
 构建后直接安装：
 
 ```bash
-./scripts/build_cli.sh --install
+./backend/scripts/build_cli.sh --install
 ```
 
 等价核心构建命令：
 
 ```bash
-python3 -m pip wheel . --no-deps --no-build-isolation --wheel-dir dist
+python3 -m pip wheel ./backend --no-deps --no-build-isolation --wheel-dir backend/dist
 ```
 
 ## 6. 验证框架
@@ -121,9 +121,9 @@ soinsight scan README.md --format json
 ## 8. 运行 V1
 
 ```bash
-python3 main.py libexample.so
-python3 main.py ./lib/
-python3 main.py --help
+python3 backend/main.py libexample.so
+python3 backend/main.py ./lib/
+python3 backend/main.py --help
 ```
 
 V1 彩色输出可选依赖：
@@ -139,10 +139,10 @@ python3 -m pip install termcolor
 在仓库根目录使用：
 
 ```bash
-PYTHONPATH=src python3 -m soinsight --help
+PYTHONPATH=backend/src python3 -m soinsight --help
 ```
 
-或先创建并激活虚拟环境，再执行 `python -m pip install -e .`。
+或先创建并激活虚拟环境，再执行 `python -m pip install -e ./backend`。
 
 ### `basic elf` 对非 ELF 目标报 `INVALID_ELF`
 

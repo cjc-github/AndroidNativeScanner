@@ -97,7 +97,7 @@ basic.disasm → basic.cfg/basic.callgraph/basic.dataflow
 
 ## 5. 数据与兼容策略
 
-- 旧 CLI 入口 `python3 main.py` 保持不变；
+- 旧 CLI 入口 `python3 backend/main.py` 保持不变；
 - V2 canonical CLI 使用领域命令；
 - 隐藏扁平别名仅作为开发期兼容，不承诺长期稳定；
 - V2 结果必须包含 schema、工具和 Analyzer 版本；

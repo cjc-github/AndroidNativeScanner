@@ -258,7 +258,7 @@ soinsight scan libfoo.so
 
 ```bash
 soinsight scan libfoo.so --config quick-security
-soinsight scan libfoo.so --config ./configs/quick-security.yaml
+soinsight scan libfoo.so --config ./backend/configs/quick-security.yaml
 ```
 
 YAML 可以订制模块、模块内功能点、跨模块 capability、排除项、Runtime、输出和能力专属选项。显式 CLI 参数优先于 YAML；显式领域命令只运行该项能力，不会被 YAML 扩大。完整 Schema 和管理方式见 [YAML 配置指南](configuration.md)。

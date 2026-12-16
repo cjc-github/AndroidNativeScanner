@@ -147,7 +147,7 @@ soinsight config unset quick-security output.path
 
 ```bash
 soinsight scan libfoo.so --config quick-security
-soinsight scan libfoo.so --config ./configs/team-security.yaml
+soinsight scan libfoo.so --config ./backend/configs/team-security.yaml
 ```
 
 设置活动配置后可省略 `--config`：

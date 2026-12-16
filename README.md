@@ -4,7 +4,7 @@ SOInsight 是面向 Linux/Android ELF 动态库（主要为 `.so`）的本地分
 
 仓库当前并行保留：
 
-- **V1（已有分析能力）**：Android Native Scanner，入口为 `python3 main.py`；
+- **V1（已有分析能力）**：Android Native Scanner，入口为 `python3 backend/main.py`；
 - **V2（新 CLI 工具箱框架）**：入口为 `soinsight` 或 `python3 -m soinsight`。
 
 V2 的产品结构以六个一级能力域组织，而不是按内部技术组件分类：
@@ -30,14 +30,20 @@ Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六�
 | [pip 镜像源配置](docs/pip-mirrors.md) | 切换国内镜像，解决安装慢的问题 |
 | [模块体系](docs/module-system.md) | 六大产品模块、46 项能力及跨域依赖规则 |
 | [项目状态与路线图](docs/project-status.md) | 已完成、未实现和下一阶段验收标准 |
+| [功能实现状态清单](docs/feature-status.md) | 已实现功能点与框架层缺口一页清单 |
+| [未完成分析能力与技术债](docs/pending-capabilities.md) | 只有外壳或尚未落地能力的逐项分析 |
 | [架构说明](docs/architecture.md) | 产品能力层与技术实现层的关系 |
 | [扩展开发指南](docs/extension-development.md) | 为能力实现 Analyzer、Rule、Profile、Renderer |
 | [开发标准与迭代流程](docs/development-standards.md) | 提交前必须满足的条件、可执行的守卫与迭代闭环 |
 | [V1 到 V2 迁移](docs/migration-v1-to-v2.md) | 迁移原则、领域映射和顺序 |
 | [详细使用文档归档](docs/archive/) | 原快速开始/使用手册/CLI 命令参考/YAML 配置指南 |
-| [V2 软件设计说明书](design/design_v2.0.md) | 六大能力域、CLI、设计模式与详细架构的唯一主设计 |
-| [V3 设计占位](design/design_v3.0.md) | V3 尚未启动及其启动条件 |
-| [V1 历史规划](design/design_v1.0.md) | 历史参考 |
+| [V2 软件设计说明书](docs/design/design_v2.0.md) | 六大能力域、CLI、设计模式与详细架构的唯一主设计 |
+| [V3 设计占位](docs/design/design_v3.0.md) | V3 尚未启动及其启动条件 |
+| [V1 历史规划](docs/design/design_v1.0.md) | 历史参考 |
+
+阅读顺序：首次使用看[快速使用](docs/quickstart.md)；理解产品边界按 [V2 软件设计说明书](docs/design/design_v2.0.md) → [模块体系](docs/module-system.md) → [架构说明](docs/architecture.md)；扩展能力看[架构说明](docs/architecture.md) → [扩展开发指南](docs/extension-development.md)；判断当前能不能用看[项目状态与路线图](docs/project-status.md) 与[功能实现状态清单](docs/feature-status.md)。
+
+文档约定：**模块**默认指基础、高级、安全、动态、AI、自动化六个产品能力域；**Analyzer/Rule/Renderer/Scheduler** 指内部技术扩展点；“已实现”表示代码和测试可验证，“命令外壳”不代表具体分析能力已完成；`docs/archive/` 为历史详细文档，如与最新行为有出入，以快速使用、模块体系和代码为准。
 
 ## 快速运行
 
@@ -53,39 +59,39 @@ powershell -ExecutionPolicy Bypass -File start.ps1   # Windows
 ./start.sh --no-open        # 不自动打开浏览器
 ```
 
-镜像源在 `pip-mirrors.toml` 里配置（默认阿里云），换源只改 `active` 一行，详见 [pip 镜像源配置](docs/pip-mirrors.md)。完整启动日志写在 `logs/start.log`。
+镜像源在 `backend/pip-mirrors.toml` 里配置（默认阿里云），换源只改 `active` 一行，详见 [pip 镜像源配置](docs/pip-mirrors.md)。完整启动日志写在 `backend/logs/start.log`。
 
 直接用命令行：
 
 ```bash
 # 无安装运行
-PYTHONPATH=src python3 -m soinsight --help
-PYTHONPATH=src python3 -m soinsight modules list
-PYTHONPATH=src python3 -m soinsight modules show basic
-PYTHONPATH=src python3 -m soinsight doctor
+PYTHONPATH=backend/src python3 -m soinsight --help
+PYTHONPATH=backend/src python3 -m soinsight modules list
+PYTHONPATH=backend/src python3 -m soinsight modules show basic
+PYTHONPATH=backend/src python3 -m soinsight doctor
 
 # 领域命令（46 项能力中 36 项已实现，其余为能力外壳）
-PYTHONPATH=src python3 -m soinsight basic elf README.md --format json
-PYTHONPATH=src python3 -m soinsight basic symbols libfoo.so
-PYTHONPATH=src python3 -m soinsight basic dwarf libfoo.so --format json
-PYTHONPATH=src python3 -m soinsight advanced strings libfoo.so
-PYTHONPATH=src python3 -m soinsight security hardening README.md
-PYTHONPATH=src python3 -m soinsight security dangerous-api libfoo.so
-PYTHONPATH=src python3 -m soinsight security risk libfoo.so --format json
+PYTHONPATH=backend/src python3 -m soinsight basic elf README.md --format json
+PYTHONPATH=backend/src python3 -m soinsight basic symbols libfoo.so
+PYTHONPATH=backend/src python3 -m soinsight basic dwarf libfoo.so --format json
+PYTHONPATH=backend/src python3 -m soinsight advanced strings libfoo.so
+PYTHONPATH=backend/src python3 -m soinsight security hardening README.md
+PYTHONPATH=backend/src python3 -m soinsight security dangerous-api libfoo.so
+PYTHONPATH=backend/src python3 -m soinsight security risk libfoo.so --format json
 
 # 报告与种子
-PYTHONPATH=src python3 -m soinsight automation report libfoo.so --format json
-PYTHONPATH=src python3 -m soinsight automation seed libfoo.so
+PYTHONPATH=backend/src python3 -m soinsight automation report libfoo.so --format json
+PYTHONPATH=backend/src python3 -m soinsight automation seed libfoo.so
 
 # 多目标与目录批量扫描（--include/--exclude 过滤）
-PYTHONPATH=src python3 -m soinsight scan libfoo.so libbar.so --enable basic.file
-PYTHONPATH=src python3 -m soinsight scan libs/ --include '*.so' --format json
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so libbar.so --enable basic.file
+PYTHONPATH=backend/src python3 -m soinsight scan libs/ --include '*.so' --format json
 
 # 创建并使用可复用 YAML 分析配置
-PYTHONPATH=src python3 -m soinsight config create quick-security
-PYTHONPATH=src python3 -m soinsight config set quick-security analysis.modules.basic '[file, elf]'
-PYTHONPATH=src python3 -m soinsight config use quick-security
-PYTHONPATH=src python3 -m soinsight scan README.md
+PYTHONPATH=backend/src python3 -m soinsight config create quick-security
+PYTHONPATH=backend/src python3 -m soinsight config set quick-security analysis.modules.basic '[file, elf]'
+PYTHONPATH=backend/src python3 -m soinsight config use quick-security
+PYTHONPATH=backend/src python3 -m soinsight scan README.md
 ```
 
 可编辑安装（推荐先创建虚拟环境，避免系统 Python 目录权限问题）：
@@ -94,7 +100,7 @@ PYTHONPATH=src python3 -m soinsight scan README.md
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip setuptools wheel
-python -m pip install -e .
+python -m pip install -e ./backend
 soinsight --version
 soinsight modules list
 ```
@@ -103,21 +109,22 @@ soinsight modules list
 
 ```bash
 # 若已激活 .venv，可直接复用该环境
-python -m pip install -e '.[dev]'
-python -m pytest -q
+python -m pip install -e './backend[dev]'
+cd backend && python -m pytest -q
 ```
+
 构建可安装 CLI Wheel：
 
 ```bash
-./scripts/build_cli.sh
-python -m pip install --force-reinstall dist/soinsight-*.whl
+./backend/scripts/build_cli.sh
+python -m pip install --force-reinstall backend/dist/soinsight-*.whl
 soinsight --help
 ```
 
 构建后直接安装：
 
 ```bash
-./scripts/build_cli.sh --install
+./backend/scripts/build_cli.sh --install
 ```
 
 ## 本地 Web 控制台
@@ -126,33 +133,33 @@ soinsight --help
 
 ```bash
 ./start.sh                       # 一键：建环境 + 装依赖 + 启动（推荐）
-python3 web/server.py            # 环境已就绪时直接起（默认 8765，被占用则顺延）
-python3 web/server.py --port 9000
-python3 web/server.py --no-open
-python3 web/server.py --timeout 600
+python3 backend/server.py        # 环境已就绪时直接起（默认 8765，被占用则顺延）
+python3 backend/server.py --port 9000
+python3 backend/server.py --no-open
+python3 backend/server.py --timeout 600
 soinsight web                    # 同一控制台（包内入口，不自动打开浏览器）
 ```
 
-控制台实现在包内 `soinsight/web/console.py`，仓库根的 `web/server.py` 是它的薄包装，
+控制台实现在包内 `soinsight/web/console.py`，`backend/server.py` 是它的薄包装，
 因此脚本与 `soinsight web` 跑的是同一份代码。
 
-主控制台前端使用 **Vite + React + TypeScript**，源码在 `webapp/`，构建产物
-（`index.html` + `assets/`）提交在 `src/soinsight/web/`，因此运行时仍然只需要 Python，
+主控制台前端使用 **Vite + React + TypeScript**，源码在 `frontend/`，构建产物
+（`index.html` + `assets/`）提交在 `backend/src/soinsight/web/`，因此运行时仍然只需要 Python，
 不要求安装 Node。修改前端后重新构建即可：
 
 ```bash
-cd webapp
+cd frontend
 npm install
-npm run build        # 类型检查 + 构建，产物写到 ../src/soinsight/web
+npm run build        # 类型检查 + 构建，产物写到 ../backend/src/soinsight/web
 npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 ```
 
-- 支持拖拽上传、服务器绝对路径、`in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
+- 支持拖拽上传、服务器绝对路径、`backend/in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
 - 分析能力支持任意多选（依赖自动补齐），也可切到「全量分析」跑全部已实现 Analyzer；
 - 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
-- 结果 JSON 由服务端存到 `reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
-- `src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要；
-- `soinsight web` 与 `web/server.py` 是同一个控制台的两个入口，功能完全一致。
+- 结果 JSON 由服务端存到 `backend/reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
+- `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要；
+- `soinsight web` 与 `backend/server.py` 是同一个控制台的两个入口，功能完全一致。
 - 接口文档：启动后访问 `http://127.0.0.1:8791/api/docs`（OpenAPI 3.0 JSON 见 `/api/openapi.json`）。
 
 ## 当前仓库结构
@@ -160,41 +167,49 @@ npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 ```text
 AndroidNativeScanner/
 ├── start.sh / start.ps1        # 一键启动：自动建 venv、装依赖、起 Web 控制台
-├── pip-mirrors.toml            # pip 镜像源配置（active 一行切换）
-├── main.py                     # V1 入口
-├── src/
-│   ├── analyzer/               # V1 具体分析器
-│   ├── cli.py                  # V1 CLI
-│   └── soinsight/              # V2 CLI 工具箱
-│       ├── modules/            # 六大产品能力域及能力目录
-│       │   ├── basic/
-│       │   ├── advanced/
-│       │   ├── security/
-│       │   ├── dynamic/
-│       │   ├── ai/
-│       │   └── automation/
-│       ├── cli/                # CLI 适配层
-│       ├── application/        # 应用服务层
-│       ├── core/               # Analyzer/Rule/Planner/Runtime 等共享机制
-│       ├── analyzers/          # 具体 Analyzer 注册位置
-│       ├── renderers/          # Text/JSON/Markdown/HTML/SARIF 输出
-│       └── infrastructure/     # 配置、工具、存储、插件边界
-│           ├── elf/            # 纯 Python ELF 解析 + C++ demangle + JNI 解码
-│           ├── dwarf/          # 纯 Python DWARF 调试信息解析
-│           ├── dynamic/        # 动态采集底座：授权门、驱动计划、dlopen harness
-│           ├── report_building.py  # 报告文档构建（按分析器分节）
-│           └── seed_gen.py     # 种子语料生成（格式/协议/常量事实）
-├── webapp/                     # 主控制台前端源码（Vite + React + TypeScript）
-├── tests/                      # V2 单元与集成测试
-├── web/                        # 本地 Web 服务薄包装：server.py
-├── scripts/build_cli.sh        # Wheel 构建与入口校验
+├── backend/                    # 后端：Python 包、Web 服务薄包装、测试与样本
+│   ├── server.py               # 本地 Web 服务薄包装（start-web.sh/.bat 同目录）
+│   ├── main.py                 # V1 入口
+│   ├── src/                    # Python 源码
+│   │   ├── analyzer/           # V1 具体分析器
+│   │   ├── cli.py              # V1 CLI
+│   │   └── soinsight/          # V2 CLI 工具箱
+│   │       ├── modules/        # 六大产品能力域及能力目录
+│   │       │   ├── basic/
+│   │       │   ├── advanced/
+│   │       │   ├── security/
+│   │       │   ├── dynamic/
+│   │       │   ├── ai/
+│   │       │   └── automation/
+│   │       ├── cli/            # CLI 适配层
+│   │       ├── application/    # 应用服务层
+│   │       ├── core/           # Analyzer/Rule/Planner/Runtime 等共享机制
+│   │       ├── analyzers/      # 具体 Analyzer 注册位置
+│   │       ├── renderers/      # Text/JSON/Markdown/HTML/SARIF 输出
+│   │       ├── web/            # 本地 Web 控制台实现与前端构建产物
+│   │       └── infrastructure/ # 配置、工具、存储、插件边界
+│   │           ├── elf/        # 纯 Python ELF 解析 + C++ demangle + JNI 解码
+│   │           ├── dwarf/      # 纯 Python DWARF 调试信息解析
+│   │           ├── dynamic/    # 动态采集底座：授权门、驱动计划、dlopen harness
+│   │           ├── report_building.py
+│   │           └── seed_gen.py
+│   ├── tests/                  # 单元与集成测试
+│   ├── configs/                # quick-security.yaml、taint-functions.yaml
+│   ├── scripts/                # build_cli.sh、fetch_samples.py
+│   ├── in/                     # 验证样本（libtest_demo.so）
+│   ├── requirements.txt / pip-mirrors.toml
+│   └── setup.cfg / pyproject.toml / setup.py / MANIFEST.in
+├── frontend/                   # 主控制台前端源码（Vite + React + TypeScript）
 ├── docs/                       # 使用与开发文档
-└── design/                     # V2 主设计、V3 占位与 V1 历史规划
+│   ├── design/                 # V2 主设计、V3 占位、V1 历史规划与 previews/
+│   └── archive/                # 历史详细文档
+├── .github/workflows/tests.yml # CI：pyflakes + 完整测试
+└── README.md
 ```
 
 ## SO 分析能力现状（实现 / 未实现）
 
-> 快照日期：2026-11-09。以 `PYTHONPATH=src python3 -m soinsight modules list` 与注册代码
+> 快照日期：2026-11-09。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
 > `analyzers/builtin.py` 逐项核对：六大模块共 **46 项能力**，**36 项已接入真实 Analyzer（✅）**，
 > **10 项只有目录/命令外壳（保持未勾选）**。调用未实现能力返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 > 逐项细节见 [项目状态与路线图](docs/project-status.md)、[功能实现状态清单](docs/feature-status.md)
@@ -296,7 +311,7 @@ AndroidNativeScanner/
 - [x] CI Gate（`--fail-on`）与基线抑制（`--baseline`/`--update-baseline`）
 - [x] 控制流平坦化判定（基于 CFG 图形态）
 - [x] 参数可控性（污点）分析，函数内传播 + source→sink 跨函数链路
-- [x] **外部可配置的污点函数库**（`configs/taint-functions.yaml`，支持 `--taint-library` 替换）
+- [x] **外部可配置的污点函数库**（`backend/configs/taint-functions.yaml`，支持 `--taint-library` 替换）
 - [x] 动态采集器计划与 `dlopen` harness 模板（五项动态能力共用同一底座）
 - [ ] 机器可校验的报告 JSON Schema
 - [ ] 外部插件兼容协议
@@ -309,13 +324,13 @@ AndroidNativeScanner/
 因此可以整份替换：
 
 ```bash
-# 内置表（默认）：configs/taint-functions.yaml
-PYTHONPATH=src python3 -m soinsight scan libfoo.so \
+# 内置表（默认）：backend/configs/taint-functions.yaml
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so \
     --enable basic.symbols --enable basic.callgraph --enable basic.dataflow \
-    --enable security.vulnerability --taint-library configs/taint-functions.yaml
+    --enable security.vulnerability --taint-library backend/configs/taint-functions.yaml
 
 # 项目自己的表
-PYTHONPATH=src python3 -m soinsight scan libfoo.so --taint-library my-taint.yaml
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --taint-library my-taint.yaml
 ```
 
 表文件格式（YAML）：
@@ -347,12 +362,12 @@ CWE 与严重度。置信度仍为 MEDIUM——链路证明的是数据来源，
 ### 如何核验
 
 ```bash
-PYTHONPATH=src python3 -m soinsight modules list                      # 已实现/外壳一目了然
-PYTHONPATH=src python3 -m soinsight dynamic arguments libfoo.so       # 计划版：默认拒绝执行
-PYTHONPATH=src python3 -m soinsight automation report libfoo.so       # 多格式报告
-PYTHONPATH=src python3 -m soinsight automation seed libfoo.so         # 种子语料
-PYTHONPATH=src python3 -m soinsight scan libs/ --include '*.so'       # 目录批量扫描
-PYTHONPATH=src python3 -m soinsight scan libfoo.so --module-available basic,security,advanced
+PYTHONPATH=backend/src python3 -m soinsight modules list                      # 已实现/外壳一目了然
+PYTHONPATH=backend/src python3 -m soinsight dynamic arguments libfoo.so       # 计划版：默认拒绝执行
+PYTHONPATH=backend/src python3 -m soinsight automation report libfoo.so       # 多格式报告
+PYTHONPATH=backend/src python3 -m soinsight automation seed libfoo.so         # 种子语料
+PYTHONPATH=backend/src python3 -m soinsight scan libs/ --include '*.so'       # 目录批量扫描
+PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available basic,security,advanced
 ```
 
 > **改动分析器逻辑后请带 `--no-cache` 复核。** 运行缓存按「代码指纹 + 目标 sha256 + 分析器版本」分键，
@@ -361,7 +376,7 @@ PYTHONPATH=src python3 -m soinsight scan libfoo.so --module-available basic,secu
 
 ### 本轮实现的核实结论（2026-11-09）
 
-清单不是按代码写的，而是逐项在**真实样本**（`in/libtest_demo.so`，随仓库提供）上跑出来的。需要更多跨架构样本时，运行 `python3 scripts/fetch_samples.py`（Windows 用 `py -3 scripts/fetch_samples.py`）下载并校验，或自行放一个真实 `.so` 到 `in/`。详见 [快速使用 · 获取验证样本](docs/quickstart.md)：
+清单不是按代码写的，而是逐项在**真实样本**（`backend/in/libtest_demo.so`，随仓库提供）上跑出来的。需要更多跨架构样本时，运行 `python3 backend/scripts/fetch_samples.py`（Windows 用 `py -3 backend/scripts/fetch_samples.py`）下载并校验，或自行放一个真实 `.so` 到 `backend/in/`。详见 [快速使用 · 获取验证样本](docs/quickstart.md)：
 
 | 核实项 | 方式 | 结论 |
 |---|---|---|
@@ -383,7 +398,7 @@ PYTHONPATH=src python3 -m soinsight scan libfoo.so --module-available basic,secu
 3. **污点把 `rsp`/`rbp` 当成参数源**——寄存器折叠让 64 位的栈/帧指针与 32 位同名；
    且解码器对两种位宽都报 `x86`，现按位宽选择参数寄存器。
 
-端到端回归在 `tests/integration/test_implemented_capabilities.py`，全部基于真实样本而非合成夹具。
+端到端回归在 `backend/tests/integration/test_implemented_capabilities.py`，全部基于真实样本而非合成夹具。
 
 ## 开发原则
 

@@ -1,20 +1,20 @@
 # SOInsight 分析器参考手册
 
 本文档逐项描述 SOInsight 运行时实际注册的 36 个 Analyzer：依赖关系、输出 `data`
-字段、能力选项与诊断码，全部以 `src/soinsight/analyzers/` 与
-`src/soinsight/core/` 的当前实现为准。能力目录（46 项定义、六大模块视图）见
+字段、能力选项与诊断码，全部以 `backend/src/soinsight/analyzers/` 与
+`backend/src/soinsight/core/` 的当前实现为准。能力目录（46 项定义、六大模块视图）见
 [模块体系](module-system.md)；逐项实现状态见 [功能实现状态清单](feature-status.md)；
 CLI 输出结构见 [CLI 输出 Schema](cli-output-schema.md)。
 
 未注册的 `dynamic.collector` 是动态族五个采集器共享的基类
-（`src/soinsight/analyzers/dynamic_collectors.py`），不是可请求的分析器，不在
+（`backend/src/soinsight/analyzers/dynamic_collectors.py`），不是可请求的分析器，不在
 本文档清单中。
 
 ---
 
 ## 1. 统一外壳：AnalyzerMetadata 语义
 
-所有分析器通过 `AnalyzerMetadata`（`src/soinsight/core/analyzer/metadata.py`）
+所有分析器通过 `AnalyzerMetadata`（`backend/src/soinsight/core/analyzer/metadata.py`）
 声明自身。36 个已注册分析器的公共取值：
 
 | 字段 | 默认值 | 说明 |
