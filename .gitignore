@@ -121,7 +121,9 @@ celerybeat.pid
 
 # Environments
 .env
-.venv
+.env.*
+!.env.example
+.venv/
 env/
 venv/
 ENV/
@@ -138,8 +140,10 @@ venv.bak/
 # mkdocs documentation
 /site
 
-# mypy
+# mypy / ruff / lint caches
 .mypy_cache/
+.ruff_cache/
+.eslintcache
 .dmypy.json
 dmypy.json
 
@@ -152,12 +156,8 @@ dmypy.json
 # Cython debug symbols
 cython_debug/
 
-# PyCharm
-#  JetBrains specific template is maintained in a separate JetBrains.gitignore that can
-#  be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore
-#  and can be added to the global gitignore or merged into this file.  For a more nuclear
-#  option (not recommended) you can uncomment the following to ignore the entire idea folder.
-#.idea/
+# IDEs
+.idea/
 
 # VS Code
 .vscode/
@@ -168,9 +168,16 @@ reports/
 # Temporary files
 *.tmp
 *.temp
+.tmp_*
+*.tmp.py
+*.swp
+*.swo
+*~
+*.orig
+*.rej
 
-# Log files
-*.log
+# Logs
+logs/
 
 # OS generated files
 .DS_Store
@@ -180,10 +187,13 @@ reports/
 .Trashes
 ehthumbs.db
 Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 
+# Keys / certificates
+*.pem
+*.key
 
-test/
-target/
 # SOInsight local state
 .soinsight/
 # 开发期临时脚本下载/解压的基准语料（脚本已移除，规则保留以防复发）
@@ -192,11 +202,15 @@ tmp_sos/
 
 
 # Input and output directories
-in/*
-!in/libtest_demo.so
+backend/in/*
+!backend/in/libtest_demo.so
 out/
-# Claude Code 本地运行时（worktrees 等）
+# Claude Code / WorkBuddy 本地运行时
 .claude/
+.workbuddy/
 
 # Frontend dependencies (Vite/React build is committed)
-webapp/node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
