@@ -16,6 +16,7 @@ import {
 } from "../shared/meta";
 import {
   baseFileName,
+  clampPage,
   copyText,
   downloadCsv,
   fmtBytes,
@@ -499,13 +500,16 @@ interface SymbolsData {
   [key: string]: unknown;
 }
 
+const SYMBOLS_PAGE_SIZE = 20;
+
 function SymbolsData({ d }: { d: SymbolsData }) {
   const s = useConsole();
   const [q, setQ] = useState("");
   const [lang, setLang] = useState("all");
-  const [shown, setShown] = useState(200);
+  const [page, setPage] = useState(1);
 
   const all = useMemo(() => d.functions || [], [d.functions]);
+  useEffect(() => setPage(1), [all]);
   const langCount: Record<string, number> = {};
   all.forEach((f) => {
     langCount[f.language || ""] = (langCount[f.language || ""] || 0) + 1;
@@ -518,7 +522,9 @@ function SymbolsData({ d }: { d: SymbolsData }) {
     }
     return true;
   });
-  const rows = filtered.slice(0, shown);
+  const cur = clampPage(page, filtered.length, SYMBOLS_PAGE_SIZE);
+  const start = (cur - 1) * SYMBOLS_PAGE_SIZE;
+  const rows = filtered.slice(start, start + SYMBOLS_PAGE_SIZE);
   const c = d.counts || {};
 
   const exportCsv = () => {
@@ -564,7 +570,7 @@ function SymbolsData({ d }: { d: SymbolsData }) {
           value={q}
           onChange={(e) => {
             setQ(e.target.value.trim().toLowerCase());
-            setShown(200);
+            setPage(1);
           }}
         />
         <select
@@ -572,7 +578,7 @@ function SymbolsData({ d }: { d: SymbolsData }) {
           value={lang}
           onChange={(e) => {
             setLang(e.target.value);
-            setShown(200);
+            setPage(1);
           }}
         >
           <option value="all">全部语言</option>
@@ -585,7 +591,7 @@ function SymbolsData({ d }: { d: SymbolsData }) {
             ))}
         </select>
         <span className="count">
-          显示 {Math.min(shown, filtered.length)} / {filtered.length}（共 {all.length}）
+          匹配 {filtered.length} / 共 {all.length}
         </span>
         <button
           className="small"
@@ -612,7 +618,7 @@ function SymbolsData({ d }: { d: SymbolsData }) {
           <tbody>
             {rows.length ? (
               rows.map((f, i) => (
-                <tr key={i}>
+                <tr key={start + i}>
                   <td className="wrap">
                     <span className="sym-name" title={f.name}>
                       {f.name}
@@ -639,12 +645,14 @@ function SymbolsData({ d }: { d: SymbolsData }) {
           </tbody>
         </table>
       </div>
-      {filtered.length > shown && (
-        <div style={{ marginTop: 10 }}>
-          <button className="small" type="button" onClick={() => setShown((v) => v + 400)}>
-            显示更多（剩余 {Math.max(0, filtered.length - shown)}）
-          </button>
-        </div>
+      {filtered.length > 0 && (
+        <Pager
+          page={cur}
+          total={filtered.length}
+          label="个符号"
+          pageSize={SYMBOLS_PAGE_SIZE}
+          onPage={setPage}
+        />
       )}
     </>
   );
@@ -660,8 +668,16 @@ interface JniRegistration {
   array_slot?: string | number;
 }
 
+const JNI_PAGE_SIZE = 10;
+
 function JniData({ d }: { d: Record<string, unknown> }) {
-  const regs = (d.dynamic_registrations || []) as JniRegistration[];
+  const rawRegs = d.dynamic_registrations;
+  const regs = (rawRegs || []) as JniRegistration[];
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [rawRegs]);
+  const cur = clampPage(page, regs.length, JNI_PAGE_SIZE);
+  const start = (cur - 1) * JNI_PAGE_SIZE;
+  const rows = regs.slice(start, start + JNI_PAGE_SIZE);
   return (
     <>
       <div className="counts">
@@ -681,37 +697,46 @@ function JniData({ d }: { d: Record<string, unknown> }) {
         )}
       </div>
       {regs.length ? (
-        <div className="table-wrap" style={{ marginTop: 12 }}>
-          <table className="data">
-            <thead>
-              <tr>
-                <th>方法名</th>
-                <th>Java 签名</th>
-                <th>native 函数</th>
-                <th>命名</th>
-                <th>数组位置</th>
-              </tr>
-            </thead>
-            <tbody>
-              {regs.map((r, i) => {
-                const target = r.function_named ? r.function_symbol : r.function_address;
-                const nameNote = r.qualified ? "全限定名" : "简名 · 所属类需 FindClass";
-                return (
-                  <tr key={i}>
-                    <td className="wrap mono">{r.method_name}</td>
-                    <td className="wrap mono">{r.signature}</td>
-                    <td className="wrap mono">
-                      {target}
-                      {r.function_named ? "" : "（无符号名）"}
-                    </td>
-                    <td className="wrap small">{nameNote}</td>
-                    <td className="wrap small mono">{r.array_slot}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="table-wrap" style={{ marginTop: 12 }}>
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>方法名</th>
+                  <th>Java 签名</th>
+                  <th>native 函数</th>
+                  <th>命名</th>
+                  <th>数组位置</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => {
+                  const target = r.function_named ? r.function_symbol : r.function_address;
+                  const nameNote = r.qualified ? "全限定名" : "简名 · 所属类需 FindClass";
+                  return (
+                    <tr key={start + i}>
+                      <td className="wrap mono">{r.method_name}</td>
+                      <td className="wrap mono">{r.signature}</td>
+                      <td className="wrap mono">
+                        {target}
+                        {r.function_named ? "" : "（无符号名）"}
+                      </td>
+                      <td className="wrap small">{nameNote}</td>
+                      <td className="wrap small mono">{r.array_slot}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={cur}
+            total={regs.length}
+            label="条动态注册"
+            pageSize={JNI_PAGE_SIZE}
+            onPage={setPage}
+          />
+        </>
       ) : d.on_load_present || d.register_natives_imported ? (
         <div className="note">
           检测到 JNI_OnLoad / RegisterNatives，但没有找到形似 JNINativeMethod 的数组。
@@ -733,7 +758,12 @@ interface DwarfFunction {
   decl_line?: number;
 }
 
+const DWARF_PAGE_SIZE = 20;
+
 function DwarfData({ d }: { d: Record<string, unknown> }) {
+  const rawFunctions = d.functions;
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [rawFunctions]);
   if (!d.has_debug_info) {
     return (
       <div className="note">
@@ -743,8 +773,10 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
       </div>
     );
   }
-  const all = (d.functions || []) as DwarfFunction[];
-  const rows = all.slice(0, 300);
+  const all = (rawFunctions || []) as DwarfFunction[];
+  const cur = clampPage(page, all.length, DWARF_PAGE_SIZE);
+  const start = (cur - 1) * DWARF_PAGE_SIZE;
+  const rows = all.slice(start, start + DWARF_PAGE_SIZE);
   return (
     <>
       <KV
@@ -767,7 +799,7 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
           <tbody>
             {rows.length ? (
               rows.map((f, i) => (
-                <tr key={i}>
+                <tr key={start + i}>
                   <td className="wrap mono">{f.name}</td>
                   <td className="wrap">
                     {f.return_type || ""} {f.signature || ""}
@@ -788,15 +820,29 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
           </tbody>
         </table>
       </div>
-      {all.length > 300 && (
-        <div className="note">仅显示前 300 个函数（共 {all.length} 个），完整列表见原始 JSON。</div>
+      {all.length > 0 && (
+        <Pager
+          page={cur}
+          total={all.length}
+          label="个函数"
+          pageSize={DWARF_PAGE_SIZE}
+          onPage={setPage}
+        />
       )}
     </>
   );
 }
 
+const DANGEROUS_API_PAGE_SIZE = 20;
+
 function DangerousApiData({ d }: { d: Record<string, unknown> }) {
-  const matched = ((d.matched_apis || []) as string[]).map((a) => (
+  const rawApis = d.matched_apis;
+  const allApis = (rawApis || []) as string[];
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [rawApis]);
+  const cur = clampPage(page, allApis.length, DANGEROUS_API_PAGE_SIZE);
+  const start = (cur - 1) * DANGEROUS_API_PAGE_SIZE;
+  const matched = allApis.slice(start, start + DANGEROUS_API_PAGE_SIZE).map((a) => (
     <span className="chip warn mono" key={a}>
       {a}
     </span>
@@ -815,11 +861,20 @@ function DangerousApiData({ d }: { d: Record<string, unknown> }) {
         <span className="chip info">命中 {String(d.finding_count)} 项</span>
         {sevChips.length ? sevChips : <span className="chip ok">未发现危险 API</span>}
       </div>
-      {matched.length > 0 && (
-        <div className="fact-row" style={{ marginTop: 8 }}>
-          <span style={{ fontSize: 12.5, color: "var(--muted)" }}>命中 API：</span>
-          {matched}
-        </div>
+      {allApis.length > 0 && (
+        <>
+          <div className="fact-row" style={{ marginTop: 8 }}>
+            <span style={{ fontSize: 12.5, color: "var(--muted)" }}>命中 API：</span>
+            {matched}
+          </div>
+          <Pager
+            page={cur}
+            total={allApis.length}
+            label="个命中 API"
+            pageSize={DANGEROUS_API_PAGE_SIZE}
+            onPage={setPage}
+          />
+        </>
       )}
     </>
   );
@@ -832,9 +887,12 @@ interface StringsData {
   [key: string]: unknown;
 }
 
+const STRINGS_PAGE_SIZE = 10;
+
 function StringsData({ d }: { d: StringsData }) {
+  const [page, setPage] = useState(1);
   const counts = d.counts || {};
-  const classified = d.classified || {};
+  const classified = useMemo(() => d.classified || {}, [d.classified]);
   const chipFor = (label: string, key: string) => {
     const c = classified[key] || { count: 0 };
     return (
@@ -843,12 +901,19 @@ function StringsData({ d }: { d: StringsData }) {
       </span>
     );
   };
-  const rows: { key: string; hit: Record<string, unknown> }[] = [];
-  ["url", "sensitive", "base64"].forEach((key) => {
-    ((classified[key] || {}).hits || []).slice(0, 100).forEach((hit) => {
-      rows.push({ key, hit });
+  const rows = useMemo(() => {
+    const out: { key: string; hit: Record<string, unknown> }[] = [];
+    ["url", "sensitive", "base64"].forEach((key) => {
+      ((classified[key] || {}).hits || []).forEach((hit) => {
+        out.push({ key, hit });
+      });
     });
-  });
+    return out;
+  }, [classified]);
+  useEffect(() => setPage(1), [rows]);
+  const cur = clampPage(page, rows.length, STRINGS_PAGE_SIZE);
+  const start = (cur - 1) * STRINGS_PAGE_SIZE;
+  const visible = rows.slice(start, start + STRINGS_PAGE_SIZE);
   return (
     <>
       <div>
@@ -873,9 +938,9 @@ function StringsData({ d }: { d: StringsData }) {
             </tr>
           </thead>
           <tbody>
-            {rows.length ? (
-              rows.map(({ key, hit }, i) => (
-                <tr key={i}>
+            {visible.length ? (
+              visible.map(({ key, hit }, i) => (
+                <tr key={start + i}>
                   <td>
                     <span className={"chip " + (key === "url" ? "info" : "warn")}>{key}</span>
                   </td>
@@ -897,6 +962,15 @@ function StringsData({ d }: { d: StringsData }) {
           </tbody>
         </table>
       </div>
+      {rows.length > 0 && (
+        <Pager
+          page={cur}
+          total={rows.length}
+          label="条分类命中"
+          pageSize={STRINGS_PAGE_SIZE}
+          onPage={setPage}
+        />
+      )}
     </>
   );
 }
@@ -975,6 +1049,30 @@ function DiagnosticLine({ d }: { d: Diagnostic }) {
   );
 }
 
+const ANALYZER_DIAG_PAGE_SIZE = 10;
+
+function AnalyzerDiagnostics({ diagnostics }: { diagnostics: Diagnostic[] }) {
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [diagnostics]);
+  const cur = clampPage(page, diagnostics.length, ANALYZER_DIAG_PAGE_SIZE);
+  const start = (cur - 1) * ANALYZER_DIAG_PAGE_SIZE;
+  const rows = diagnostics.slice(start, start + ANALYZER_DIAG_PAGE_SIZE);
+  return (
+    <>
+      {rows.map((d, i) => (
+        <DiagnosticLine d={d} key={start + i} />
+      ))}
+      <Pager
+        page={cur}
+        total={diagnostics.length}
+        label="条诊断"
+        pageSize={ANALYZER_DIAG_PAGE_SIZE}
+        onPage={setPage}
+      />
+    </>
+  );
+}
+
 function AnalyzerPanel({
   id,
   result,
@@ -1011,9 +1109,7 @@ function AnalyzerPanel({
       )}
       {diags.length > 0 && (
         <div style={{ marginTop: 10 }}>
-          {diags.map((d, i) => (
-            <DiagnosticLine d={d} key={i} />
-          ))}
+          <AnalyzerDiagnostics diagnostics={diags} />
         </div>
       )}
     </div>
@@ -1040,12 +1136,27 @@ function resultGroupsFor(ids: string[]) {
 
 /* ================= batch ================= */
 
+const BATCH_PAGE_SIZE = 10;
+
 function BatchResults({ data }: { data: AnalyzeResponse }) {
   const payload = data.payload || {};
   const summary = payload.summary || {};
-  const documents = payload.results || {};
+  const rawDocuments = payload.results;
+  const documents = rawDocuments || {};
   const paths = Object.keys(documents);
+  const rawFailed = summary.failed;
+  const failedPaths = rawFailed || [];
   const exitOk = data.exit_code === 0;
+  const [pathPage, setPathPage] = useState(1);
+  const [failedPage, setFailedPage] = useState(1);
+  useEffect(() => setPathPage(1), [rawDocuments]);
+  useEffect(() => setFailedPage(1), [rawFailed]);
+  const pathCur = clampPage(pathPage, paths.length, BATCH_PAGE_SIZE);
+  const pathStart = (pathCur - 1) * BATCH_PAGE_SIZE;
+  const visiblePaths = paths.slice(pathStart, pathStart + BATCH_PAGE_SIZE);
+  const failedCur = clampPage(failedPage, failedPaths.length, BATCH_PAGE_SIZE);
+  const failedStart = (failedCur - 1) * BATCH_PAGE_SIZE;
+  const visibleFailed = failedPaths.slice(failedStart, failedStart + BATCH_PAGE_SIZE);
   return (
     <>
       <div className="result-meta">
@@ -1067,21 +1178,28 @@ function BatchResults({ data }: { data: AnalyzeResponse }) {
           </button>
         </div>
       </div>
-      {summary.failed_count ? (
+      {failedPaths.length ? (
         <div className="notice">
           <b>失败的目标：</b>
           <br />
-          {(summary.failed || []).map((p, i) => (
-            <span key={i}>
+          {visibleFailed.map((p, i) => (
+            <span key={failedStart + i}>
               {p}
               <br />
             </span>
           ))}
+          <Pager
+            page={failedCur}
+            total={failedPaths.length}
+            label="个失败目标"
+            pageSize={BATCH_PAGE_SIZE}
+            onPage={setFailedPage}
+          />
         </div>
       ) : null}
       <div className="panel">
         <h3>逐目标结果</h3>
-        {paths.map((path) => {
+        {visiblePaths.map((path) => {
           const scan = documents[path] || ({} as ScanResult);
           const findings = (scan.findings || []).length;
           const analyzers = Object.keys(scan.results || {}).length;
@@ -1093,6 +1211,15 @@ function BatchResults({ data }: { data: AnalyzeResponse }) {
             </div>
           );
         })}
+        {paths.length > 0 && (
+          <Pager
+            page={pathCur}
+            total={paths.length}
+            label="个目标"
+            pageSize={BATCH_PAGE_SIZE}
+            onPage={setPathPage}
+          />
+        )}
       </div>
     </>
   );

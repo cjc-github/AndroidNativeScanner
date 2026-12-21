@@ -137,6 +137,21 @@
   .risk-critical, .risk-CRITICAL { background: var(--sev-critical-bg); color: var(--sev-critical); border-color: var(--sev-critical-bg); }
   #rawjson { max-height: 420px; overflow: auto; font: 12px/1.5 var(--mono); margin: 0; white-space: pre; }
   .inner-note { color: var(--muted); font-size: 12px; }
+  .pager {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-top: 10px; font-size: 12px; color: var(--muted);
+  }
+  .pager .pg-info { margin-right: auto; }
+  .pager .pg-pages { display: flex; gap: 4px; align-items: center; }
+  .pager button {
+    min-width: 26px; height: 26px; padding: 0 7px; border: 1px solid var(--border-strong);
+    border-radius: 6px; background: var(--surface); color: var(--text);
+    font: inherit; font-size: 12px; cursor: pointer;
+  }
+  .pager button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-strong); }
+  .pager button:disabled { opacity: .45; cursor: default; }
+  .pager button.current { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pager .pg-gap { padding: 0 2px; color: var(--muted); }
   .txt-wrap { display: grid; gap: 10px; }
   .txt-block { border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
   .txt-block > h4 {
@@ -214,7 +229,53 @@ const esc = (v) => String(v == null ? "" : v)
   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MiB" : (n / 1024).toFixed(1) + " KiB";
 
-const state = { file: null, jobId: null, offset: 0, pollTimer: null, lastPayload: null, done: false };
+const state = {
+  file: null, jobId: null, offset: 0, pollTimer: null, lastPayload: null, done: false,
+  paged: {}, pageState: {},
+};
+
+function pagerHtml(key, total, page, pageSize, label) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const out = [];
+  const push = (n) => out.push(
+    `<button type="button" data-pg-key="${key}" data-pg-page="${n}"${n === page ? ' class="current"' : ""}>${n}</button>`
+  );
+  if (pages <= 7) {
+    for (let i = 1; i <= pages; i++) push(i);
+  } else {
+    const start = Math.max(2, page - 1);
+    const end = Math.min(pages - 1, page + 1);
+    push(1);
+    if (start > 2) out.push('<span class="pg-gap">…</span>');
+    for (let i = start; i <= end; i++) push(i);
+    if (end < pages - 1) out.push('<span class="pg-gap">…</span>');
+    push(pages);
+  }
+  return `<div class="pager"><span class="pg-info">共 ${total} ${esc(label)} · 第 ${page} / ${pages} 页</span><span class="pg-pages"><button type="button" data-pg-key="${key}" data-pg-page="${Math.max(1, page - 1)}"${page <= 1 ? " disabled" : ""}>‹ 上一页</button>${out.join("")}<button type="button" data-pg-key="${key}" data-pg-page="${Math.min(pages, page + 1)}"${page >= pages ? " disabled" : ""}>下一页 ›</button></span></div>`;
+}
+
+function renderPageBlock(key, page) {
+  const cfg = state.paged[key];
+  if (!cfg) return "";
+  const { items, pageSize, header, rowFn, label } = cfg;
+  const pages = Math.max(1, Math.ceil(items.length / pageSize));
+  const requested = page == null ? (state.pageState[key] || 1) : page;
+  const cur = Math.min(Math.max(1, requested), pages);
+  state.pageState[key] = cur;
+  if (!items.length) return '<p class="inner-note" style="margin:4px 0">无记录。</p>';
+  const start = (cur - 1) * pageSize;
+  const rows = items.slice(start, start + pageSize).map((item, i) => rowFn(item, start + i)).join("");
+  const pager = items.length > pageSize
+    ? pagerHtml(key, items.length, cur, pageSize, label)
+    : `<div class="pager"><span class="pg-info">共 ${items.length} ${esc(label)}</span></div>`;
+  return `<table class="tbl">${header}${rows}</table>${pager}`;
+}
+
+function pageBlock(key, items, pageSize, header, rowFn, label) {
+  state.paged[key] = { items, pageSize, header, rowFn, label };
+  if (!state.pageState[key]) state.pageState[key] = 1;
+  return `<div id="pg-${key}">${renderPageBlock(key)}</div>`;
+}
 
 function setBadge(id, text, cls) {
   const el = $(id);
@@ -373,6 +434,8 @@ function paintResult(result, record) {
   const strings = (results["advanced.strings"] || {}).data || {};
   const fileData = (results["basic.file"] || {}).data || {};
   const elf = (results["basic.elf"] || {}).data || {};
+  state.paged = {};
+  state.pageState = {};
 
   const riskLevel = risk.risk_level || "low";
   const stats = [
@@ -415,57 +478,108 @@ function paintResult(result, record) {
   const symbolsData = (results["basic.symbols"] || {}).data || {};
   if (Object.keys(symbolsData).length) {
     const counts = symbolsData.counts || {};
-    const names = (symbolsData.functions || []).slice(0, 40).map((f) => {
-      const demangled = f.demangled ? f.demangled.display : "";
-      return `<tr><td class="mono">${esc(f.name || "?")}</td><td class="mono">${esc(demangled || f.signature || "")}</td><td>${esc(f.jni ? "JNI" : f.language || "")}</td></tr>`;
-    }).join("");
+    const symbolItems = symbolsData.functions || [];
+    const symbolTable = pageBlock(
+      "symbols",
+      symbolItems,
+      20,
+      "<tr><th>mangled</th><th>签名 / demangled</th><th>语言</th></tr>",
+      (f) => {
+        const demangled = f.demangled ? f.demangled.display : "";
+        return `<tr><td class="mono">${esc(f.name || "?")}</td><td class="mono">${esc(demangled || f.signature || "")}</td><td>${esc(f.jni ? "JNI" : f.language || "")}</td></tr>`;
+      },
+      "个符号"
+    );
     sections.push(["符号摘要", [
-      `<p class="inner-note" style="margin:4px 0">导出函数 ${esc(counts.exported_functions || 0)} · demangle ${esc(symbolsData.demangled_count || 0)} · JNI ${esc(symbolsData.jni_count || 0)} · 数据导出 ${esc(counts.exported_data || 0)} · 导入 ${esc(counts.imports || 0)} · 未分类 ${esc(counts.exported_unclassified || 0)}${symbolsData.stripped ? " · 已剥离 symtab" : ""}（函数列表截断 40 条）</p>`,
-      names ? `<table class="tbl"><tr><th>mangled</th><th>签名 / demangled</th><th>语言</th></tr>${names}</table>` : "<p class='inner-note' style='margin:4px 0'>无导出函数。</p>",
+      `<p class="inner-note" style="margin:4px 0">导出函数 ${esc(counts.exported_functions || 0)} · demangle ${esc(symbolsData.demangled_count || 0)} · JNI ${esc(symbolsData.jni_count || 0)} · 数据导出 ${esc(counts.exported_data || 0)} · 导入 ${esc(counts.imports || 0)} · 未分类 ${esc(counts.exported_unclassified || 0)}${symbolsData.stripped ? " · 已剥离 symtab" : ""}（共 ${esc(symbolItems.length)} 个函数）</p>`,
+      symbolTable,
     ].join("")]);
   }
   if (Object.keys(strings).length) {
     const classified = strings.classified || {};
+    const stringCounts = strings.counts || {};
     const countOf = (cat) => (classified[cat] && classified[cat].count) || 0;
-    const urlHits = ((classified.url && classified.url.hits) || []).slice(0, 10).map((h) =>
-      `<tr><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.offset || "")}${h.section ? " · " + esc(h.section) : ""}</td></tr>`).join("");
-    const sensHits = ((classified.sensitive && classified.sensitive.hits) || []).slice(0, 10).map((h) =>
-      `<tr><td>${esc(h.label || "")}</td><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.offset || "")}${h.section ? " · " + esc(h.section) : ""}</td></tr>`).join("");
-    const b64Hits = ((classified.base64 && classified.base64.hits) || []).slice(0, 10).map((h) =>
-      `<tr><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.decoded || "")}</td></tr>`).join("");
+    const hitTables = [
+      {
+        cat: "url",
+        title: "URL 样例",
+        header: "<tr><th>值</th><th>位置</th></tr>",
+        rowFn: (h) => `<tr><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.offset || "")}${h.section ? " · " + esc(h.section) : ""}</td></tr>`,
+        label: "条 URL 命中",
+      },
+      {
+        cat: "sensitive",
+        title: "凭据样例",
+        header: "<tr><th>标签</th><th>值</th><th>位置</th></tr>",
+        rowFn: (h) => `<tr><td>${esc(h.label || "")}</td><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.offset || "")}${h.section ? " · " + esc(h.section) : ""}</td></tr>`,
+        label: "条凭据命中",
+      },
+      {
+        cat: "base64",
+        title: "Base64 样例",
+        header: "<tr><th>值</th><th>解码预览</th></tr>",
+        rowFn: (h) => `<tr><td class="mono">${esc(h.value)}</td><td class="mono">${esc(h.decoded || "")}</td></tr>`,
+        label: "条 Base64 命中",
+      },
+    ].map(({ cat, title, header, rowFn, label }) => {
+      const hits = (classified[cat] && classified[cat].hits) || [];
+      if (!hits.length) return "";
+      return `<p class="inner-note" style="margin:10px 0 4px">${title}（共 ${hits.length} 条）</p>` +
+        pageBlock("strings-" + cat, hits, 10, header, rowFn, label);
+    }).join("");
     sections.push(["字符串分析", [
-      `<p class="inner-note" style="margin:4px 0">唯一 ${esc(strings.counts.unique_strings)} / 出现 ${esc(strings.counts.total_strings)}${strings.scan_truncated ? " · 仅扫描文件头部" : ""}${strings.classify === false ? " · 未分类" : ""}</p>`,
+      `<p class="inner-note" style="margin:4px 0">唯一 ${esc(stringCounts.unique_strings)} / 出现 ${esc(stringCounts.total_strings)}${strings.scan_truncated ? " · 仅扫描文件头部" : ""}${strings.classify === false ? " · 未分类" : ""}</p>`,
       `<table class="tbl"><tr><th>分类</th><th>命中</th></tr>
         <tr><td>URL</td><td>${esc(countOf("url"))}</td></tr>
         <tr><td>敏感凭据</td><td>${esc(countOf("sensitive"))}</td></tr>
         <tr><td>Base64 候选</td><td>${esc(countOf("base64"))}</td></tr></table>`,
-      urlHits ? `<p class="inner-note" style="margin:10px 0 4px">URL 样例</p><table class="tbl">${urlHits}</table>` : "",
-      sensHits ? `<p class="inner-note" style="margin:10px 0 4px">凭据样例</p><table class="tbl"><tr><th>标签</th><th>值</th><th>位置</th></tr>${sensHits}</table>` : "",
-      b64Hits ? `<p class="inner-note" style="margin:10px 0 4px">Base64 样例</p><table class="tbl"><tr><th>值</th><th>解码预览</th></tr>${b64Hits}</table>` : "",
+      hitTables,
     ].join("")]);
   }
   const riskIndicators = risk.string_indicators || {};
   if (risk.risk_score != null) {
+    const topFindings = risk.top_findings || [];
+    const topTable = topFindings.length
+      ? `<p class="inner-note" style="margin:10px 0 4px">Top 发现（共 ${topFindings.length} 条）</p>` +
+        pageBlock(
+          "top-findings",
+          topFindings,
+          10,
+          "<tr><th>规则</th><th>严重度</th><th>标题</th></tr>",
+          (t) => `<tr><td class="mono">${esc(t.rule_id)}</td><td><span class="sev-${esc(String(t.severity).toUpperCase())}">${esc(t.severity)}</span></td><td>${esc(t.title)}</td></tr>`,
+          "条 Top 发现"
+        )
+      : "";
     sections.push(["风险汇总", [
       `<p style="margin:4px 0">风险评分 <strong>${esc(risk.risk_score)}</strong> → <span class="risk-pill risk-${esc(String(riskLevel).toLowerCase())}">${esc(riskLevel)}</span></p>`,
       `<table class="tbl"><tr><th>来源</th><th>计数</th><th>权重分</th></tr>
         <tr><td>URL 指标</td><td>${esc(riskIndicators.url_count ?? "—")}</td><td>${esc(riskIndicators.url_score ?? "—")}</td></tr>
         <tr><td>敏感凭据指标</td><td>${esc(riskIndicators.sensitive_count ?? "—")}</td><td>${esc(riskIndicators.sensitive_score ?? "—")}</td></tr>
         <tr><td>Base64 指标</td><td>${esc(riskIndicators.base64_count ?? "—")}</td><td>${esc(riskIndicators.base64_score ?? "—")}</td></tr></table>`,
-      (risk.top_findings || []).length
-        ? `<p class="inner-note" style="margin:10px 0 4px">Top 发现</p><table class="tbl">
-           ${risk.top_findings.map((t) => `<tr><td>${esc(t.rule_id)}</td><td><span class="sev-${esc(String(t.severity).toUpperCase())}">${esc(t.severity)}</span></td><td>${esc(t.title)}</td></tr>`).join("")}</table>`
-        : "",
+      topTable,
     ].join("")]);
   }
   if (findings.length) {
-    sections.push(["发现项（规则 + 分析器）", `<table class="tbl"><tr><th>规则</th><th>严重度</th><th>置信度</th><th>说明</th></tr>` +
-      findings.map((f) => `<tr>
-        <td class="mono">${esc(f.rule_id)}</td>
-        <td><span class="sev-${esc(String(f.severity).toUpperCase())}">${esc(f.severity)}</span></td>
-        <td>${esc(f.confidence)}</td>
-        <td>${esc(f.message)}${(f.locations || []).slice(0, 2).map((loc) => `<div class="inner-note mono" style="margin-top:2px">${esc([loc.offset, loc.section, loc.symbol, loc.address].filter(Boolean).join(" · "))}</div>`).join("")}</td>
-      </tr>`).join("") + "</table>"]);
+    const findingsTable = pageBlock(
+      "findings",
+      findings,
+      10,
+      "<tr><th>规则</th><th>严重度</th><th>置信度</th><th>说明</th></tr>",
+      (f) => {
+        const locations = (f.locations || []).slice(0, 2).map((loc) => {
+          const text = [loc.offset, loc.section, loc.symbol, loc.address].filter(Boolean).join(" · ");
+          return `<div class="inner-note mono" style="margin-top:2px">${esc(text)}</div>`;
+        }).join("");
+        return `<tr>
+          <td class="mono">${esc(f.rule_id)}</td>
+          <td><span class="sev-${esc(String(f.severity).toUpperCase())}">${esc(f.severity)}</span></td>
+          <td>${esc(f.confidence)}</td>
+          <td>${esc(f.message)}${locations}</td>
+        </tr>`;
+      },
+      "条发现项"
+    );
+    sections.push(["发现项（规则 + 分析器）", findingsTable]);
   }
   const textSections = Object.entries(results)
     .map(([id, r]) => r.text ? `<section class="txt-block"><h4 class="mono">${esc(id)}</h4><pre class="txt-pre">${esc(r.text)}</pre></section>` : "")
@@ -485,6 +599,14 @@ function paintResult(result, record) {
 
 bindPicking();
 loadHealth().catch(() => {});
+$("sectionsZone").addEventListener("click", (e) => {
+  const target = e.target instanceof Element ? e.target.closest("button[data-pg-key]") : null;
+  if (!target) return;
+  const key = target.getAttribute("data-pg-key");
+  const page = Number(target.getAttribute("data-pg-page")) || 1;
+  const holder = document.getElementById("pg-" + key);
+  if (holder && state.paged[key]) holder.innerHTML = renderPageBlock(key, page);
+});
 $("startBtn").addEventListener("click", startAnalysis);
 $("downloadBtn").addEventListener("click", () => {
   if (!state.lastPayload) return;
