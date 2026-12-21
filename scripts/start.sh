@@ -3,16 +3,16 @@
 #
 # 设计要点：
 # - 只依赖 bash + python3，不需要预装任何第三方工具；
-# - 已存在 .venv 就复用，避免每次重装；
-# - 依赖装过一次就跳过（用 .venv/.deps-installed 标记，改 backend/requirements.txt 会自动失效）；
+# - 已存在 backend/.venv 就复用，避免每次重装；
+# - 依赖装过一次就跳过（用 backend/.venv/.deps-installed 标记，改 backend/requirements.txt 会自动失效）；
 # - pip 镜像从 backend/pip-mirrors.toml 读，改配置不用改脚本；
 # - 所有输出同时落到 backend/logs/start.log，出问题时可以直接贴这个文件。
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VENV_DIR="$ROOT_DIR/.venv"
+VENV_DIR="$ROOT_DIR/backend/.venv"
 VENV_PY="$VENV_DIR/bin/python"
 LOG_DIR="$ROOT_DIR/backend/logs"
 LOG_FILE="$LOG_DIR/start.log"
@@ -36,6 +36,7 @@ log "项目目录：$ROOT_DIR"
 
 # ---------------------------------------------------------------- 找 Python
 # 依次尝试 python3 / python，并要求 >= 3.10（setup.cfg 的 python_requires）。
+# 系统 Python 只作为引导解释器用于创建本地 backend/.venv，不向系统环境安装任何依赖。
 find_python() {
   local candidate
   for candidate in python3 python; do
@@ -55,12 +56,23 @@ if [ -x "$VENV_PY" ]; then
   log "复用已有虚拟环境：$VENV_DIR"
 else
   PYTHON="$(find_python)" || die "未找到 Python 3.10+。请先安装 Python 3.10 或更高版本。"
-  log "使用系统 Python：$PYTHON ($("$PYTHON" -V 2>&1))"
+  log "引导 Python（仅用于创建本地 backend/.venv）：$PYTHON ($("$PYTHON" -V 2>&1))"
 
-  log "创建虚拟环境 .venv …"
+  log "创建虚拟环境 backend/.venv …"
   "$PYTHON" -m venv "$VENV_DIR" || die "创建虚拟环境失败。Debian/Ubuntu 可能需要：sudo apt install python3-venv"
   PYTHON="$VENV_PY"
+  [ -x "$PYTHON" ] || die "虚拟环境创建后未找到 Python：$PYTHON"
 fi
+
+# 后续所有 Python / pip 与子进程都固定走项目本地 backend/.venv，不依赖外部已激活环境，
+# 也不向系统 Python 环境写入依赖。环境变量只作用于本启动脚本及其子进程。
+export VIRTUAL_ENV="$VENV_DIR"
+export PATH="$VENV_DIR/bin:$PATH"
+export PYTHONPATH="$ROOT_DIR/backend/src"
+export PYTHONNOUSERSITE=1
+export PIP_REQUIRE_VIRTUALENV=1
+unset PYTHONHOME
+log "使用本地虚拟环境 Python：$PYTHON ($("$PYTHON" -V 2>&1))"
 
 # ---------------------------------------------------------------- 读镜像配置
 # 只解析 active 与对应 url，避免为读一个配置引入 TOML 依赖。

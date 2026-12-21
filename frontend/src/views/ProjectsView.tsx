@@ -72,9 +72,9 @@ export function ProjectsView() {
             浏览器里的 HTML 自己不能执行本机的 Python 分析。请先在<strong>项目目录</strong>
             启动本地服务，再刷新本页：
           </p>
-          <pre>{`Windows：双击 backend\\start-web.bat
-任意平台：py -3 backend/server.py          # 启动并自动打开浏览器
-指定端口：py -3 backend/server.py --port 9000`}</pre>
+          <pre>{`Windows：双击 scripts\\start-web.bat
+任意平台：./scripts/start.sh
+指定端口：./scripts/start.sh --port 9000`}</pre>
           <p>
             推荐用 <code>py -3</code>（Python 3.10）而不是裸 <code>python</code>：
             本机默认的 Python 3.13 未安装依赖 PyYAML，用它会启动失败。

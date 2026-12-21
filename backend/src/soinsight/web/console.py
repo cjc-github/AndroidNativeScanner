@@ -14,7 +14,7 @@
 
 Windows 上推荐 ``py -3 backend\\server.py``：若默认的 ``python`` 指向未安装
 PyYAML 的解释器，产品目录会加载失败。Windows 用户也可直接双击
-``backend\\start-web.bat``。
+``scripts\\start-web.bat``（或 ``scripts/start-web.sh``）。
 
 API::
 
@@ -1644,7 +1644,7 @@ def _run_analysis(
             parse_error = (
                 "分析子进程缺少依赖（子进程使用 "
                 f"{sys.executable}）。请用安装了项目依赖的 Python 运行本服务，"
-                "例如项目虚拟环境：.venv\\Scripts\\python backend\\server.py"
+                "例如项目虚拟环境：backend\\.venv\\Scripts\\python backend\\server.py"
             )
         else:
             parse_error = f"CLI 未产生 JSON 输出（退出码 {process.returncode}）"

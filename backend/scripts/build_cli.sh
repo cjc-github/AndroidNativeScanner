@@ -2,9 +2,23 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON_BIN="${PYTHON_BIN:-python3}"
+if [ -z "${PYTHON_BIN:-}" ]; then
+    if [ -x "${ROOT_DIR}/.venv/bin/python" ]; then
+        PYTHON_BIN="${ROOT_DIR}/.venv/bin/python"
+    else
+        PYTHON_BIN="python3"
+    fi
+fi
 DIST_DIR="${DIST_DIR:-${ROOT_DIR}/dist}"
 INSTALL=false
+
+# When using the project-local interpreter, isolate child processes the same way.
+if [ "${PYTHON_BIN}" = "${ROOT_DIR}/.venv/bin/python" ]; then
+    export VIRTUAL_ENV="${ROOT_DIR}/.venv"
+    export PATH="${ROOT_DIR}/.venv/bin:$PATH"
+    export PYTHONNOUSERSITE=1
+    unset PYTHONHOME
+fi
 
 usage() {
     cat <<'USAGE'
@@ -18,7 +32,7 @@ Options:
   --help     Show this help.
 
 Environment variables:
-  PYTHON_BIN  Python executable to use (default: python3)
+  PYTHON_BIN  Python executable to use (default: <repo>/backend/.venv/bin/python when present, else python3)
   DIST_DIR    Wheel output directory (default: <repo>/backend/dist)
 
 Examples:

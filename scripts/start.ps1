@@ -2,10 +2,10 @@
 # 自动找 Python、建虚拟环境、装依赖、启动 Web 控制台。
 #
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File start.ps1
-#   powershell -ExecutionPolicy Bypass -File start.ps1 -Port 9000
+#   powershell -ExecutionPolicy Bypass -File scripts/start.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -Port 9000
 #
-# 设计要点与 start.sh 一致：复用 .venv、按 backend/requirements.txt 校验和跳过重复安装、
+# 设计要点与 start.sh 一致：复用 backend\.venv、按 backend/requirements.txt 校验和跳过重复安装、
 # pip 镜像从 backend/pip-mirrors.toml 读、日志写入 backend\logs\start.log。
 
 [CmdletBinding()]
@@ -15,10 +15,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$RootDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$RootDir = Split-Path -Parent $PSScriptRoot
 Push-Location $RootDir
 try {
-    $VenvDir = Join-Path $RootDir ".venv"
+    $VenvDir = Join-Path $RootDir "backend\.venv"
     $VenvPy  = Join-Path $VenvDir "Scripts\python.exe"
     $LogDir  = Join-Path $RootDir "backend\logs"
     $LogFile = Join-Path $LogDir "start.log"
@@ -79,7 +79,7 @@ try {
             if (Test-PythonVersion $cmd.Source $c.Args) {
                 $PythonExe = $cmd.Source
                 $PythonPrefix = $c.Args
-                Log ("使用系统 Python：{0} {1}" -f $PythonExe, ($PythonPrefix -join " "))
+                Log ("引导 Python（仅用于创建本地 backend/.venv）：{0} {1}" -f $PythonExe, ($PythonPrefix -join " "))
                 break
             }
             Warn "$($c.Exe) 版本低于 3.10，已跳过"
@@ -88,14 +88,28 @@ try {
             Die "未找到 Python 3.10+。请先从 https://www.python.org/downloads/ 安装，并勾选 Add Python to PATH。"
         }
 
-        Log "创建虚拟环境 .venv …"
+        Log "创建虚拟环境 backend\.venv …"
         & $PythonExe @PythonPrefix -m venv $VenvDir
         if ($LASTEXITCODE -ne 0) {
-            Die "创建虚拟环境失败。可尝试：py -3 -m pip install --user virtualenv"
+            Die "创建虚拟环境失败。请确认 Python 3.10+ 带有 venv 模块后重试。"
         }
         $PythonExe = $VenvPy
         $PythonPrefix = @()
+        if (-not (Test-Path $PythonExe)) {
+            Die "虚拟环境创建后未找到 Python：$PythonExe"
+        }
     }
+
+    # 后续所有 Python / pip 与子进程都固定走项目本地 backend\.venv，不依赖外部已激活环境，
+    # 也不向系统 Python 环境写入依赖。环境变量只作用于本启动脚本及其子进程。
+    $env:VIRTUAL_ENV = $VenvDir
+    $env:PATH = (Join-Path $VenvDir "Scripts") + ";" + $env:PATH
+    $env:PYTHONPATH = Join-Path $RootDir "backend\src"
+    $env:PYTHONNOUSERSITE = "1"
+    $env:PIP_REQUIRE_VIRTUALENV = "1"
+    Remove-Item Env:PYTHONHOME -ErrorAction SilentlyContinue
+    $venvVersion = (& $PythonExe -V 2>&1 | Out-String).Trim()
+    Log "使用本地虚拟环境 Python：$PythonExe ($venvVersion)"
 
     # ------------------------------------------------------------ 读镜像配置
     function Get-MirrorArgs {
