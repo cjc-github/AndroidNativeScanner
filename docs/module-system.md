@@ -162,7 +162,7 @@ Web 控制台有**两个入口**，指向同一份实现（`soinsight/web/consol
 
 | 入口 | 前端 | 结果渲染 | 启动方式 |
 | --- | --- | --- | --- |
-| `backend/server.py`（薄包装） | `backend/src/soinsight/web/index.html`（Vite 构建的 React 控制台） | 前端按 Analyzer 逐个渲染 | `./start.sh`、`backend/start-web.sh`、`backend/start-web.bat` |
+| `backend/server.py`（薄包装） | `backend/src/soinsight/web/index.html`（Vite 构建的 React 控制台） | 前端按 Analyzer 逐个渲染 | `./scripts/start.sh`、`scripts/start-web.sh`、`scripts/start-web.bat` |
 | `soinsight web`（包内入口） | 同上 | 同上 | `soinsight web` |
 
 两个入口运行同一份实现（`backend/src/soinsight/web/console.py`）和同一份前端构建产物，能力列表都从注册表动态生成。

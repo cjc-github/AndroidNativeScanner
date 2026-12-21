@@ -4,29 +4,30 @@ SOInsight（命令 `soinsight`）对 Linux/Android ELF 动态库（`.so`）做�
 
 ## 0. 一键启动（推荐）
 
-不想手动建环境、装依赖，用仓库根目录的启动脚本。它会自动判断 Python 版本（≥3.10）、创建/复用 `.venv`、按 `backend/pip-mirrors.toml` 里的配置装依赖，然后启动本地 Web 控制台并在浏览器打开。
+不想手动建环境、装依赖，用 `scripts/` 下的启动脚本。它会自动判断 Python 版本（≥3.10）、创建/复用 `backend/.venv`、按 `backend/pip-mirrors.toml` 里的配置装依赖，然后启动本地 Web 控制台并在浏览器打开。
 
 ```bash
 # Linux / macOS
-./start.sh
+./scripts/start.sh
 
 # 指定端口（默认 8791，也可用环境变量 SOINSIGHT_PORT）
-./start.sh --port 9000
+./scripts/start.sh --port 9000
 
 # 不自动打开浏览器、调整单次分析超时
-./start.sh --no-open --timeout 600
+./scripts/start.sh --no-open --timeout 600
 ```
 
 ```powershell
 # Windows（PowerShell）
-powershell -ExecutionPolicy Bypass -File start.ps1
-powershell -ExecutionPolicy Bypass -File start.ps1 -Port 9000
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -Port 9000
 ```
 
 脚本行为：
 
-- 已存在 `.venv` 就直接复用，不会每次重装；
-- 依赖按 `backend/requirements.txt` 的哈希判断是否要重装，改过依赖清单才会重新安装；
+- 已存在 `backend/.venv` 就直接复用，不会每次重装；
+- 启动脚本与 `scripts/start-web.sh` / `scripts/start-web.bat` 均优先使用 `backend/.venv` Python，`VIRTUAL_ENV` / `PATH` / `PYTHONPATH` 仅作用于本次启动的子进程，不修改系统 Python 环境；
+- 依赖只安装进 `backend/.venv`（`PYTHONNOUSERSITE=1` 隔离用户级 site-packages），按 `backend/requirements.txt` 的哈希判断是否要重装，改过依赖清单才会重新安装；
 - 完整过程写入 `backend/logs/start.log`，出问题直接贴这个文件；
 - 额外参数会透传给 `backend/server.py`（`--port` / `--host` / `--timeout` / `--no-open`）。
 
@@ -45,7 +46,7 @@ PYTHONPATH=backend/src python3 -m soinsight --help
 可编辑安装（推荐，先建虚拟环境）：
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv backend/.venv && source backend/.venv/bin/activate
 python -m pip install -U pip setuptools wheel
 python -m pip install -e './backend[dev]'
 soinsight --version
@@ -134,8 +135,8 @@ soinsight scan libfoo.so
 
 ```bash
 # 一键启动（自动建环境、装依赖），推荐
-./start.sh                        # Linux / macOS
-powershell -ExecutionPolicy Bypass -File start.ps1   # Windows
+./scripts/start.sh                        # Linux / macOS
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1   # Windows
 
 # 环境已就绪时，直接起服务
 python3 backend/server.py         # 默认 http://127.0.0.1:8765，占用则顺延

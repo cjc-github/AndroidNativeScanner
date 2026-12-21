@@ -50,16 +50,18 @@ Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六�
 第一次使用，直接在仓库根目录跑启动脚本，它会自动判断 Python 版本、创建虚拟环境、安装依赖并打开本地 Web 控制台：
 
 ```bash
-./start.sh                                        # Linux / macOS
-powershell -ExecutionPolicy Bypass -File start.ps1   # Windows
+./scripts/start.sh                                        # Linux / macOS
+powershell -ExecutionPolicy Bypass -File scripts/start.ps1   # Windows
 ```
 
 ```bash
-./start.sh --port 9000      # 换端口（默认 8791）
-./start.sh --no-open        # 不自动打开浏览器
+./scripts/start.sh --port 9000      # 换端口（默认 8791）
+./scripts/start.sh --no-open        # 不自动打开浏览器
 ```
 
 镜像源在 `backend/pip-mirrors.toml` 里配置（默认阿里云），换源只改 `active` 一行，详见 [pip 镜像源配置](docs/pip-mirrors.md)。完整启动日志写在 `backend/logs/start.log`。
+
+启动脚本固定使用 `backend/.venv` 内的本地 Python（不存在时创建），依赖只安装进 `backend/.venv`；脚本内设置的 `VIRTUAL_ENV` / `PATH` / `PYTHONPATH` 只作用于本次启动及其子进程，不修改系统 Python 环境，也不向系统或用户级 site-packages 安装包。
 
 直接用命令行：
 
@@ -97,8 +99,8 @@ PYTHONPATH=backend/src python3 -m soinsight scan README.md
 可编辑安装（推荐先创建虚拟环境，避免系统 Python 目录权限问题）：
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv backend/.venv
+source backend/.venv/bin/activate
 python -m pip install -U pip setuptools wheel
 python -m pip install -e ./backend
 soinsight --version
@@ -108,7 +110,7 @@ soinsight modules list
 运行测试：
 
 ```bash
-# 若已激活 .venv，可直接复用该环境
+# 若已激活 backend/.venv，可直接复用该环境
 python -m pip install -e './backend[dev]'
 cd backend && python -m pytest -q
 ```
@@ -132,7 +134,7 @@ soinsight --help
 仓库自带一个只绑定回环地址的本地控制台（仅标准库，无需额外依赖）。它把浏览器和 CLI 连起来：页面选文件 → 勾选分析能力 → 后台以子进程跑 `python -m soinsight ... --format json` → 结果按 Analyzer 分 Tab 展示。
 
 ```bash
-./start.sh                       # 一键：建环境 + 装依赖 + 启动（推荐）
+./scripts/start.sh               # 一键：建环境 + 装依赖 + 启动（推荐）
 python3 backend/server.py        # 环境已就绪时直接起（默认 8765，被占用则顺延）
 python3 backend/server.py --port 9000
 python3 backend/server.py --no-open
@@ -166,10 +168,14 @@ npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 
 ```text
 AndroidNativeScanner/
-├── start.sh / start.ps1        # 一键启动：自动建 venv、装依赖、起 Web 控制台
+├── scripts/                    # 启动与运维脚本（索引见 scripts/README.md）
+│   ├── start.sh / start.ps1    # 一键启动：创建 backend/.venv、装依赖、起 Web 控制台
+│   └── start-web.sh / .bat     # 复用已就绪的 backend/.venv 直接启动 Web 服务
 ├── backend/                    # 后端：Python 包、Web 服务薄包装、测试与样本
-│   ├── server.py               # 本地 Web 服务薄包装（start-web.sh/.bat 同目录）
+│   ├── server.py               # 本地 Web 服务薄包装
 │   ├── main.py                 # V1 入口
+│   ├── .venv/                  # 本地虚拟环境（运行后生成并已忽略）
+│   ├── .soinsight/             # 本地数据库、预置脚本与缓存（运行后生成并已忽略）
 │   ├── src/                    # Python 源码
 │   │   ├── analyzer/           # V1 具体分析器
 │   │   ├── cli.py              # V1 CLI
@@ -196,6 +202,8 @@ AndroidNativeScanner/
 │   ├── tests/                  # 单元与集成测试
 │   ├── configs/                # quick-security.yaml、taint-functions.yaml
 │   ├── scripts/                # build_cli.sh、fetch_samples.py
+│   ├── logs/                   # 后端启动日志（start.log，运行后生成并已忽略）
+│   ├── reports/                # 分析结果 JSON（运行后生成并已忽略）
 │   ├── in/                     # 验证样本（libtest_demo.so）
 │   ├── requirements.txt / pip-mirrors.toml
 │   └── setup.cfg / pyproject.toml / setup.py / MANIFEST.in

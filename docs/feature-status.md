@@ -108,9 +108,10 @@
 ### 5. Web 控制台（最新提交）
 
 - [x] `backend/server.py`（薄包装）/ `soinsight/web/console.py`（实现）：stdlib HTTP 服务，`/api/health`、`/api/modules`、`/api/samples`、`/api/analyze`；单能力（`capability=`）、多选能力（`mode=multi` + `capabilities=a,b,c`，映射 CLI `scan --enable`）与组合（`modules=`）三种模式；服务器路径（traversal 校验）或二进制上传（`X-Filename`）；子进程调用 `python -m soinsight --format json` 并回传 ScanResult；`POST /api/cancel` 可终止正在运行的子进程（返回 `分析已取消` 而非等满超时），超时上限由 `--timeout` 控制并在 `/api/health` 的 `analysis_timeout_seconds` 暴露；另提供异步任务接口 `POST /api/jobs` + `GET /api/jobs/<id>/log?offset=`（实时轮询日志）+ `GET /api/jobs/<id>/result`（完整 JSON），供深度分析台页面使用
-- [x] 静态资源白名单：`_serve_static` 只放行 `CONTENT_TYPES` 里的扩展名，`server.py` / `start-web.bat` / `__pycache__/*.pyc` 等文件返回 404（此前可被直接下载源码）
+- [x] 静态资源白名单：`_serve_static` 只放行 `CONTENT_TYPES` 里的扩展名，`server.py` / `scripts/start-web.bat` / `__pycache__/*.pyc` 等文件返回 404（此前可被直接下载源码）
 - [x] `backend/src/soinsight/web/index.html`：拖拽上传/样本下拉/服务器路径三种目标来源（**服务器路径可为目录，按 `--include`/`--exclude` 批量展开**，结果区按目标分列并给出汇总）；能力清单由 `/api/health` 的 `registered_analyzers` 动态生成（中文名映射见 `CAP_META`，未知 id 回退显示原名），支持任意多选 + 全选/清空，另带一个组合 scan 开关；结果区为横向 Tab（概览 / 每个 Analyzer 一页 / 原始 JSON），Tab 标签用中文名 + Analyzer ID，两端 `‹ ›` 箭头与 ←/→ 键切换，`aria-selected` 与 roving tabindex 同步；重跑前自动清空上一次结果；运行中可点「停止分析」取消；计时显示「已用 X s / 上限 Y s」，超时与取消分别给出明确提示；勾选的能力与服务器路径写入 `localStorage`，刷新后自动恢复；每个 Analyzer 面板内附「文本化结果」折叠块
 - [x] 结果导出：符号表（按当前搜索/语言筛选）与发现项可一键导出 CSV（UTF-8 BOM，Excel 直接打开不乱码；以 `= + - @` 开头的单元格做公式注入转义）
+- [x] 分析结果分页：概览发现项/诊断、符号列表、DWARF 函数表、字符串分类命中、JNI 动态注册、危险 API 命中、分析器诊断与批处理逐目标/失败目标均使用统一 `Pager` 分页组件，搜索/筛选或数据变化自动回到第 1 页
 - [x] 左侧导航为竖排图标菜单（图标在上、文字在下，选中项整块高亮）：总览 / 项目管理 / 任务管理 / 分析结果 / 设置；窄屏（≤860px）自动降级为顶部横向条；「设置」页展示当前偏好（分析模式 / 已选能力 / 服务器路径 / 当前项目）并可一键清除 `localStorage` 偏好（不影响 SQLite 里的项目与任务），同时列出 `/api/health` 给出的运行环境事实（版本 / Python / 平台 / 仓库根目录 / 已注册 Analyzer 数 / 超时上限）
 - [x] 总览页（`data-view="overview"`，默认落地视图）：头部简介 + 快捷操作（新建项目 / 项目管理 / 任务管理 / 深度分析台）；「数据与能力」指标卡展示项目 / 任务 / 成功率 / 运行与排队中的分析 / 高危+严重 / 发现项 / 平均耗时 / 已注册 Analyzer；`GET /api/overview` 一次返回近 14 天任务与发现项趋势、全库严重级别分布、最近 5 条失败任务及原因、每个项目的最近扫描时间与状态（超过 7 天标记陈旧）；「最近任务」取最新 5 条，可点「查看」回放结果；未连接服务时显示提示条 + 「重新检测连接」，并回退到内存中的基础计数；原独立「关于」页的能力链路、已验证事实与两层架构说明整合到本页底部，信息不丢失
 - [x] 项目管理列表页（`data-view="config"`）：右上角「＋ 新建项目」；项目表格（名称可点击进详情 / 描述 / 创建时间 / 编辑按钮 / 行尾三个点菜单 → 确认对话框删除项目）+ 分页（每页 10 条）
@@ -122,7 +123,7 @@
 - [x] 项目/任务列表的健壮性细节：行尾三点菜单在表格最后一行时自动向上弹出（表格容器为横向滚动设了 `overflow`，会纵向裁剪绝对定位的下拉）；Esc 可关闭三点菜单；超长项目名 / 任务名 / 描述最多显示两行并带 `title` 悬浮全文；分页页码超过 7 页时折叠为 `1 … 4 5 6 … 20`，避免几十个按钮铺满整行
 
 - [x] `backend/src/soinsight/web/so-scan.html`：独立"深度分析台"页面——选择 .so 文件（点击/拖拽）→ 一键启动全量 scan → 实时滚动日志 → 结果摘要（退出码/耗时/风险分档/发现项计数/能力状态 chips（按结果动态生成）+ 文件/ELF/符号/字符串/风险/发现项分区 + 每个 Analyzer 的「文本化结果」区块）→ 下载 JSON；控制台头部提供入口链接
-- [x] `backend/start-web.bat` Windows 启动脚本；云端适配（`PORT`/`0.0.0.0` + `backend/requirements.txt`）
+- [x] `scripts/start-web.bat` / `scripts/start-web.sh` 启动脚本；云端适配（`PORT`/`0.0.0.0` + `backend/requirements.txt`）
 
 本地集成测试通过：上传、路径安全、静态资源白名单（源码不可下载）、非 ELF（exit 5 `INVALID_ELF`）、错误 400/403/404、取消与超时终止子进程等均覆盖。
 

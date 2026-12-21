@@ -1,6 +1,6 @@
 # pip 镜像源配置
 
-`start.sh` / `start.ps1` 在安装依赖时会读取本文件选择 pip 镜像。
+`scripts/start.sh` / `scripts/start.ps1` 在安装依赖时会读取本文件选择 pip 镜像。
 改这里即可，不需要动脚本。
 
 ## 如何切换
@@ -50,7 +50,7 @@ PyPI 官方源，不会中断启动。
 
 脚本按以下顺序决定用哪个源，先命中者生效：
 
-1. 命令行参数 `--mirror <key>`（仅 `start.sh` / `start.ps1` 透传给 pip）
+1. 命令行参数 `--mirror <key>`（仅 `scripts/start.sh` / `scripts/start.ps1` 透传给 pip）
 2. 环境变量 `PIP_INDEX_URL`（pip 原生支持，设置后本文件被忽略）
 3. 本文件的 `active`
 4. `default`
