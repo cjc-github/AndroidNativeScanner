@@ -1776,3 +1776,27 @@ button.primary:hover:not(:disabled),
 @media (max-width: 980px) {
   .proj-banner .pb-actions { display: none; }
 }
+
+/* ---------- B / F：品牌与服务状态并进顶部导航条右侧（与导航项同一行） ---------- */
+/* 这两种风格的导航本来就是顶部横向条，再单占一行放品牌太浪费高度：
+   隐藏原来那一行 .topbar（--topbar-h 实测为 0，下方吸顶元素自动上移 47px），
+   把品牌 + 状态并到导航条右侧。其他风格（侧边栏）不受影响。 */
+.topbar.is-merged { display: none; }
+.nav-brand {
+  margin-left: auto; flex: none; white-space: nowrap;
+  display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px;
+}
+.nav-brand > svg { display: block; flex: none; color: var(--accent); }
+.nav-brand .nb-name { font-weight: 700; font-size: 15px; color: var(--text); }
+.nav-brand .nb-sub { font-size: 12.5px; color: var(--muted); }
+.nav-brand .nav-health {
+  display: inline-flex; align-items: center; gap: 7px; margin-left: 8px;
+  font-size: 12.5px; color: var(--muted);
+}
+@media (max-width: 1200px) {
+  .nav-brand .nb-sub { display: none; }
+}
+@media (max-width: 760px) {
+  .nav-brand .nb-name { display: none; }
+  .nav-brand { padding-left: 6px; gap: 6px; }
+}
