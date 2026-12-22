@@ -23,7 +23,7 @@ API::
     GET  /api/health        服务与运行环境状态（版本、Python、已注册 Analyzer）
     GET  /api/modules       产品能力目录（46 项能力及各自实现状态）
     GET  /api/samples       in/ 目录下的验证样本列表（只读）
-    GET  /api/presets       预置分析脚本列表（.soinsight/presets/*.json）
+    GET  /api/presets       预置分析脚本列表（presets/*.json，读取时同步进本地数据库）
     POST /api/presets       保存一个预置分析脚本：?name=xxx&mode=multi|scan
                              &capabilities=basic.elf,basic.symbols
     PATCH /api/presets/<id> 编辑一个预置分析脚本（改名/改模式/改能力）
@@ -47,11 +47,11 @@ API::
                              mode=single&capability=basic.elf   单能力
                              mode=multi&capabilities=basic.elf,basic.symbols   多选能力
                              mode=scan&modules=basic,advanced,security   组合扫描
-                             project_id=<id>&task_name=任务名   可选，指定后结果写入 SQLite
+                             project_id=<id>&task_name=任务名   可选，指定后结果写入本地任务状态
                              目标二选一：查询参数 path=<绝对路径>，
                              或请求体直接传文件字节并带 X-Filename 头。
                            返回 {ok, exit_code, command, duration_ms, payload,
-                           task?}（task 为数据库中的任务记录）
+                           task?}（task 为本地状态中的任务记录）
     POST /api/jobs         创建一个后台深度扫描任务（目标同 /api/analyze）。
                            以 ``python -m soinsight scan <target> --format json``
                            默认全量能力运行，stderr 进度实时写日志。返回
@@ -127,79 +127,39 @@ MAX_REPORTS_KEPT = 20
 MAX_REPORT_SERIAL_TRIES = 1000
 _REPORTS_LOCK = threading.Lock()
 
-# 项目和任务的持久化：SQLite 单文件数据库。可由 SOINSIGHT_WEB_DB 环境变量覆盖
-# （测试用临时库），默认为 .soinsight/web.db（.soinsight/ 已在 .gitignore 中）。
+# 预置分析脚本的镜像数据库：SQLite 单文件 web.db，只有 presets 一张表。
+# 它由 presets/*.json 在读取时同步而来，是派生缓存，不进 git
+# （.soinsight/ 已在 .gitignore 中）。可由 SOINSIGHT_WEB_DB 覆盖（测试用）。
 DB_PATH = Path(os.environ.get("SOINSIGHT_WEB_DB") or (REPO_ROOT / ".soinsight" / "web.db"))
 
 # 预置分析脚本：把一组勾选的分析项（外加组合扫描开关）存成一个 JSON 文件，
-# 下次在「分析能力」里选中该文件即可一次性套用。同样支持环境变量覆盖（测试用）。
+# 下次在「分析能力」里选中该文件即可一次性套用。目录受 git 管理
+# （backend/presets/），随仓库分发；读取时同步进本地数据库。测试可用环境变量覆盖。
 PRESETS_DIR = Path(
-    os.environ.get("SOINSIGHT_WEB_PRESETS") or (REPO_ROOT / ".soinsight" / "presets")
+    os.environ.get("SOINSIGHT_WEB_PRESETS") or (REPO_ROOT / "presets")
 )
+
+# 项目 / 任务 / 运行实例不进数据库：存在本地 JSON 状态文件（与 DB_PATH 同目录，
+# 即 backend/.soinsight/state.json，不随仓库分发），结果载荷另存 .soinsight/results/。
+STATE_FILENAME = "state.json"
+RESULTS_DIRNAME = "results"
 MAX_PRESETS_KEPT = 200
 MAX_PROJECT_VERSION_LEN = 10
 _PRESET_NAME_RE = re.compile(r"^[\w][\w .\-]{0,59}$")
 
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS projects (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+CREATE TABLE IF NOT EXISTS presets (
+    id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    version TEXT NOT NULL DEFAULT '',
-    created_at REAL NOT NULL,
-    updated_at REAL NOT NULL
-);
--- 项目名唯一索引不放在这里：旧库可能带着重名数据，要先迁移去重再建索引
---（见 _migrate_projects_unique_name）。
-CREATE TABLE IF NOT EXISTS tasks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'success',
-    target_name TEXT NOT NULL DEFAULT '',
-    target_path TEXT NOT NULL DEFAULT '',
-    target_sha256 TEXT,
-    target_size INTEGER,
     mode TEXT NOT NULL DEFAULT 'multi',
     capabilities TEXT NOT NULL DEFAULT '[]',
-    modules TEXT NOT NULL DEFAULT '',
-    command TEXT,
-    exit_code INTEGER,
-    duration_ms INTEGER,
-    analyzer_count INTEGER NOT NULL DEFAULT 0,
-    finding_count INTEGER NOT NULL DEFAULT 0,
-    severity_counts TEXT NOT NULL DEFAULT '',
-    error_message TEXT NOT NULL DEFAULT '',
-    result_json TEXT NOT NULL,
-    created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
--- 实例 = 任务的一次实际运行：任务保存「分析什么」，实例保存「这次跑出来的结果」。
--- 每次运行都会在任务下追加一条实例，序号从 1 开始按任务内递增。
-CREATE TABLE IF NOT EXISTS task_runs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
-    seq INTEGER NOT NULL,
-    status TEXT NOT NULL DEFAULT 'success',
-    target_name TEXT NOT NULL DEFAULT '',
-    target_path TEXT NOT NULL DEFAULT '',
-    mode TEXT NOT NULL DEFAULT 'multi',
-    capabilities TEXT NOT NULL DEFAULT '[]',
-    modules TEXT NOT NULL DEFAULT '',
-    command TEXT,
-    exit_code INTEGER,
-    duration_ms INTEGER,
-    analyzer_count INTEGER NOT NULL DEFAULT 0,
-    finding_count INTEGER NOT NULL DEFAULT 0,
-    severity_counts TEXT NOT NULL DEFAULT '',
-    error_message TEXT NOT NULL DEFAULT '',
-    result_json TEXT NOT NULL,
-    created_at REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_task_runs_task ON task_runs(task_id);
-CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
-CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at);
 """
+
+# 旧版本用过的表：项目/任务改存本地 JSON 后，库里不再保留这三张表。
+_LEGACY_TABLES = ("task_runs", "tasks", "projects")
+
 
 @contextlib.contextmanager
 def _db_conn():
@@ -213,113 +173,153 @@ def _db_conn():
     conn.execute("PRAGMA foreign_keys = ON")
     try:
         conn.executescript(_SCHEMA)
-        _migrate_schema(conn)
+        _drop_legacy_tables(conn)
         yield conn
         conn.commit()
     finally:
         conn.close()
 
 
-# 早期版本建库时 tasks 表还没有 description 列（任务描述）。
-# CREATE TABLE IF NOT EXISTS 不会给已存在的表补列，所以单独做一次轻量迁移。
-_MIGRATIONS = (
-    ("projects", "version", "TEXT NOT NULL DEFAULT ''"),
-    ("tasks", "description", "TEXT NOT NULL DEFAULT ''"),
-    ("tasks", "severity_counts", "TEXT NOT NULL DEFAULT ''"),
-    ("tasks", "error_message", "TEXT NOT NULL DEFAULT ''"),
-)
+def _drop_legacy_tables(conn) -> None:
+    """Drop the tables of the retired SQLite storage (projects/tasks/task_runs)."""
+    existing = {
+        row["name"]
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    for table in _LEGACY_TABLES:
+        if table in existing:
+            conn.execute(f"DROP TABLE {table}")
+
 
 # 与 core.models.status.Severity 的取值保持一致；总览页按这个顺序展示。
 _SEVERITY_ORDER = ("critical", "high", "medium", "low", "info")
 
 
-def _migrate_schema(conn) -> None:
-    for table, column, spec in _MIGRATIONS:
-        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-        if column not in columns:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {spec}")
-    _migrate_projects_unique_name(conn)
+# -- 本地状态存储（项目 / 任务 / 运行实例） --------------------------------
+#
+# 项目、任务和运行实例不进数据库，而是存在本地 JSON 文件里：
+#   .soinsight/state.json                项目 / 任务 / 运行实例的元数据与汇总字段
+#   .soinsight/results/run-<id>.json     每次运行的完整分析结果（可能数 MB）
+# 整个 .soinsight/ 已被 .gitignore 忽略，不随仓库分发；换一台机器 clone 下来
+# 只有 presets/*.json 里的分析脚本，没有项目与任务数据。
+# 状态文件与 DB_PATH 同目录：测试 patch 了 DB_PATH 就同时隔离了这两者。
+
+_STATE_LOCK = threading.RLock()
+_STATE_CACHE: dict | None = None
+_STATE_CACHE_PATH: str | None = None
 
 
-def _migrate_projects_unique_name(conn) -> None:
-    """项目名唯一约束：SQLite 不能直接给已存在的列加 UNIQUE，重建表。
+def _state_path() -> Path:
+    """Path of the local state document (same directory as the mirror DB)."""
+    path = Path(DB_PATH)
+    if str(path).startswith("~"):
+        path = path.expanduser()
+    return path.with_name(STATE_FILENAME)
 
-    旧库里可能已经有重名项目（此前不限制），重建时给重复的名字追加
-    「 #2」「 #3」后缀，保证迁移本身一定能成功。
-    """
-    index_sql = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_projects_name'"
-    ).fetchone()
-    if index_sql is not None:
+
+def _results_dir() -> Path:
+    return _state_path().parent / RESULTS_DIRNAME
+
+
+def _empty_state() -> dict:
+    return {
+        "version": 1,
+        "next": {"project": 1, "task": 1, "run": 1},
+        "projects": [],
+        "tasks": [],
+        "runs": [],
+    }
+
+
+def _normalize_state(raw: dict) -> dict:
+    """Fill in anything missing so an older or partial file still loads."""
+    state = _empty_state()
+    next_ids = raw.get("next") if isinstance(raw.get("next"), dict) else {}
+    for kind in ("project", "task", "run"):
+        try:
+            state["next"][kind] = max(1, int(next_ids.get(kind, 1)))
+        except (TypeError, ValueError):
+            state["next"][kind] = 1
+    for key in ("projects", "tasks", "runs"):
+        items = raw.get(key)
+        state[key] = (
+            [item for item in items if isinstance(item, dict)]
+            if isinstance(items, list)
+            else []
+        )
+    # 自增游标必须越过已有记录的最大 id，否则会发出重复 id
+    for kind, key in (("project", "projects"), ("task", "tasks"), ("run", "runs")):
+        ids = [item["id"] for item in state[key] if isinstance(item.get("id"), int)]
+        if ids:
+            state["next"][kind] = max(state["next"][kind], max(ids) + 1)
+    return state
+
+
+def _state() -> dict:
+    """Load the local state document once per path (tests switch DB_PATH)."""
+    global _STATE_CACHE, _STATE_CACHE_PATH
+    path = _state_path()
+    key = str(path)
+    with _STATE_LOCK:
+        if _STATE_CACHE is not None and _STATE_CACHE_PATH == key:
+            return _STATE_CACHE
+        loaded = _empty_state()
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except OSError:
+            raw = ""
+        if raw.strip():
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                loaded = _normalize_state(parsed)
+        _STATE_CACHE = loaded
+        _STATE_CACHE_PATH = key
+        return loaded
+
+
+def _save_state() -> None:
+    """Write the in-memory state atomically (temp file + replace)."""
+    path = _state_path()
+    with _STATE_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(
+            json.dumps(_STATE_CACHE or _empty_state(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp, path)
+
+
+def _write_run_result(run_id: int, data) -> None:
+    """Store one run's full result payload beside the state file."""
+    directory = _results_dir()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"run-{run_id}.json"
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_run_result(run_id: int | None):
+    if not run_id:
+        return None
+    try:
+        raw = (_results_dir() / f"run-{run_id}.json").read_text(encoding="utf-8")
+        return json.loads(raw)
+    except (OSError, ValueError):
+        return None
+
+
+def _delete_run_result(run_id: int | None) -> None:
+    if not run_id:
         return
-    rows = conn.execute("SELECT id, name FROM projects ORDER BY id").fetchall()
-    seen: dict[str, int] = {}
-    renames: list[tuple[str, int]] = []
-    for row in rows:
-        name = row["name"]
-        if name in seen:
-            seen[name] += 1
-            renames.append((f"{name} #{seen[name]}", row["id"]))
-        else:
-            seen[name] = 1
-    conn.execute("PRAGMA foreign_keys=OFF")
     try:
-        conn.execute("BEGIN")
-        conn.execute(
-            """
-            CREATE TABLE projects_new (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                version TEXT NOT NULL DEFAULT '',
-                created_at REAL NOT NULL,
-                updated_at REAL NOT NULL
-            )
-            """
-        )
-        if rows:
-            # 先按新名字写满临时表，再原表换名，避免中途出现无约束状态
-            conn.execute(
-                "INSERT INTO projects_new(id, name, description, version, created_at, updated_at) "
-                "SELECT id, name, description, version, created_at, updated_at FROM projects"
-            )
-        for new_name, pid in renames:
-            conn.execute("UPDATE projects_new SET name = ? WHERE id = ?", (new_name, pid))
-        conn.execute("DROP TABLE projects")
-        conn.execute("ALTER TABLE projects_new RENAME TO projects")
-        conn.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name ON projects(name)"
-        )
-        conn.execute("COMMIT")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    finally:
-        conn.execute("PRAGMA foreign_keys=ON")
-
-
-def _json_list(value: str | None) -> list:
-    """解析 JSON 数组；解析失败（如空串）返回空列表。"""
-    try:
-        parsed = json.loads(value or "[]")
-        return parsed if isinstance(parsed, list) else []
-    except (TypeError, ValueError):
-        return []
-
-
-def _caps_list(value: str | None) -> list:
-    """解析任务/实例的 capabilities 列。
-
-    tasks.capabilities 存的是逗号分隔的 CSV（历史格式，保持兼容），
-    task_runs.capabilities 同样存 CSV；JSON 数组格式也兼容。
-    """
-    if not value:
-        return []
-    stripped = value.strip()
-    if stripped.startswith("["):
-        parsed = _json_list(stripped)
-        return [str(item) for item in parsed if item]
-    return [item.strip() for item in stripped.split(",") if item.strip()]
+        (_results_dir() / f"run-{run_id}.json").unlink()
+    except OSError:
+        pass
 
 
 def _empty_severity_counts() -> dict[str, int]:
@@ -339,11 +339,15 @@ def _severity_counts_from_findings(findings: object) -> dict[str, int]:
     return counts
 
 
-def _parse_severity_counts(raw: str | None) -> dict[str, int] | None:
-    try:
-        parsed = json.loads(raw or "")
-    except (TypeError, ValueError):
-        return None
+def _parse_severity_counts(raw) -> dict[str, int] | None:
+    """接受字典（状态文件）或 JSON 字符串（迁移过来的旧数据）两种形态。"""
+    if isinstance(raw, dict):
+        parsed = raw
+    else:
+        try:
+            parsed = json.loads(raw or "")
+        except (TypeError, ValueError):
+            return None
     if not isinstance(parsed, dict):
         return None
     counts = _empty_severity_counts()
@@ -356,28 +360,6 @@ def _parse_severity_counts(raw: str | None) -> dict[str, int] | None:
     return counts
 
 
-def _legacy_result_parts(row) -> tuple[dict[str, int], str]:
-    """Severity counts and error message for tasks created before the
-    aggregation columns existed. Parsing the full result is the fallback."""
-    raw = row["legacy_json"] if "legacy_json" in row.keys() else None
-    if not raw:
-        return _empty_severity_counts(), ""
-    try:
-        envelope = json.loads(raw)
-    except (TypeError, ValueError):
-        return _empty_severity_counts(), ""
-    if not isinstance(envelope, dict):
-        return _empty_severity_counts(), ""
-    payload = envelope.get("payload")
-    result = payload.get("result") if isinstance(payload, dict) else None
-    findings = result.get("findings") if isinstance(result, dict) else None
-    error = envelope.get("error")
-    return (
-        _severity_counts_from_findings(findings),
-        error if isinstance(error, str) else "",
-    )
-
-
 def _normalize_project_version(value: str | None) -> str:
     version = (value or "").strip()
     if not version:
@@ -387,18 +369,104 @@ def _normalize_project_version(value: str | None) -> str:
     return version
 
 
-def _project_dict(conn, row) -> dict:
-    task_count = row["task_count"] if "task_count" in row.keys() else conn.execute(
-        "SELECT COUNT(*) FROM tasks WHERE project_id = ?", (row["id"],)
-    ).fetchone()[0]
+def _find_project(state: dict, project_id: int | None) -> dict | None:
+    return next((item for item in state["projects"] if item.get("id") == project_id), None)
+
+
+def _find_task(state: dict, task_id: int | None) -> dict | None:
+    return next((item for item in state["tasks"] if item.get("id") == task_id), None)
+
+
+def _find_run(state: dict, run_id: int | None) -> dict | None:
+    return next((item for item in state["runs"] if item.get("id") == run_id), None)
+
+
+def _next_run_seq(state: dict, task_id: int) -> int:
+    seqs = [int(run.get("seq") or 0) for run in state["runs"] if run.get("task_id") == task_id]
+    return max(seqs, default=0) + 1
+
+
+def _project_view(state: dict, project: dict) -> dict:
+    """Project as the API shows it: the stored row plus its live task count."""
     return {
-        "id": row["id"],
-        "name": row["name"],
-        "description": row["description"],
-        "version": row["version"] if "version" in row.keys() else "",
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
-        "task_count": task_count,
+        "id": project["id"],
+        "name": project["name"],
+        "description": project.get("description", ""),
+        "version": project.get("version", ""),
+        "created_at": project["created_at"],
+        "updated_at": project.get("updated_at", project["created_at"]),
+        "task_count": sum(
+            1 for task in state["tasks"] if task.get("project_id") == project["id"]
+        ),
+    }
+
+
+def _task_view(state: dict, task: dict, extra: dict | None = None) -> dict:
+    """Task as the API shows it (summary fields only, never the full result)."""
+    project = _find_project(state, task.get("project_id"))
+    view = {
+        "id": task["id"],
+        "project_id": task.get("project_id"),
+        "project_name": project["name"] if project else None,
+        "name": task.get("name", ""),
+        "description": task.get("description", ""),
+        "status": task.get("status", "success"),
+        "target_name": task.get("target_name", ""),
+        "target_path": task.get("target_path", ""),
+        "target_sha256": task.get("target_sha256"),
+        "target_size": task.get("target_size"),
+        "mode": task.get("mode", "multi"),
+        "capabilities": list(task.get("capabilities") or []),
+        "modules": task.get("modules", ""),
+        "command": list(task.get("command") or []),
+        "exit_code": task.get("exit_code"),
+        "duration_ms": task.get("duration_ms"),
+        "analyzer_count": task.get("analyzer_count", 0),
+        "finding_count": task.get("finding_count", 0),
+        "created_at": task.get("created_at"),
+        "updated_at": task.get("updated_at", task.get("created_at")),
+    }
+    if extra:
+        view.update(extra)
+    return view
+
+
+def _run_view(run: dict) -> dict:
+    """One run of a task, as the API shows it (without the full result)."""
+    return {
+        "id": run["id"],
+        "task_id": run.get("task_id"),
+        "seq": run.get("seq"),
+        "status": run.get("status", "success"),
+        "target_name": run.get("target_name", ""),
+        "target_path": run.get("target_path", ""),
+        "mode": run.get("mode", "multi"),
+        "capabilities": list(run.get("capabilities") or []),
+        "modules": run.get("modules", ""),
+        "command": list(run.get("command") or []),
+        "exit_code": run.get("exit_code"),
+        "duration_ms": run.get("duration_ms"),
+        "analyzer_count": run.get("analyzer_count", 0),
+        "finding_count": run.get("finding_count", 0),
+        "created_at": run.get("created_at"),
+    }
+
+
+def _run_summary(data: dict, findings: list, results: dict) -> dict:
+    """The summary columns a run / its task carries from one analysis."""
+    status = "success" if data.get("ok") else "error"
+    error_message = data.get("error")
+    if not isinstance(error_message, str):
+        error_message = ""
+    return {
+        "status": status,
+        "command": list(data.get("command") or []),
+        "exit_code": data.get("exit_code"),
+        "duration_ms": data.get("duration_ms"),
+        "analyzer_count": len(results),
+        "finding_count": len(findings),
+        "severity_counts": _severity_counts_from_findings(findings),
+        "error_message": error_message,
     }
 
 
@@ -408,49 +476,64 @@ def _create_project(
     """创建项目。名称是唯一标识，重名直接拒绝（DUP_PROJECT_NAME）。"""
     normalized_version = _normalize_project_version(version)
     now = time.time()
-    with _db_conn() as conn:
-        clash = conn.execute(
-            "SELECT id FROM projects WHERE name = ?", (name,)
-        ).fetchone()
-        if clash is not None:
+    with _STATE_LOCK:
+        state = _state()
+        if any(project.get("name") == name for project in state["projects"]):
             return None
-        cursor = conn.execute(
-            "INSERT INTO projects(name, description, version, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (name, description, normalized_version, now, now),
-        )
-        row = conn.execute(
-            "SELECT * FROM projects WHERE id = ?", (cursor.lastrowid,)
-        ).fetchone()
-        return _project_dict(conn, row)
+        project = {
+            "id": state["next"]["project"],
+            "name": name,
+            "description": description,
+            "version": normalized_version,
+            "created_at": now,
+            "updated_at": now,
+        }
+        state["next"]["project"] += 1
+        state["projects"].append(project)
+        _save_state()
+        return _project_view(state, project)
 
 
 def _list_projects() -> list[dict]:
-    with _db_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count
-            FROM projects p ORDER BY p.created_at DESC, p.id DESC
-            """
-        ).fetchall()
-        return [_project_dict(conn, row) for row in rows]
+    with _STATE_LOCK:
+        state = _state()
+        projects = sorted(
+            state["projects"],
+            key=lambda item: (item.get("created_at") or 0, item.get("id") or 0),
+            reverse=True,
+        )
+        return [_project_view(state, project) for project in projects]
 
 
 def _get_project(project_id: int) -> dict | None:
-    with _db_conn() as conn:
-        row = conn.execute(
-            """
-            SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count
-            FROM projects p WHERE p.id = ?
-            """, (project_id,)
-        ).fetchone()
-        return _project_dict(conn, row) if row else None
+    with _STATE_LOCK:
+        state = _state()
+        project = _find_project(state, project_id)
+        return _project_view(state, project) if project else None
 
 
 def _delete_project(project_id: int) -> bool:
-    with _db_conn() as conn:
-        cursor = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
-        return cursor.rowcount > 0
+    with _STATE_LOCK:
+        state = _state()
+        if _find_project(state, project_id) is None:
+            return False
+        task_ids = {
+            task.get("id")
+            for task in state["tasks"]
+            if task.get("project_id") == project_id
+        }
+        run_ids = [
+            run.get("id") for run in state["runs"] if run.get("task_id") in task_ids
+        ]
+        state["projects"] = [
+            project for project in state["projects"] if project.get("id") != project_id
+        ]
+        state["tasks"] = [task for task in state["tasks"] if task.get("id") not in task_ids]
+        state["runs"] = [run for run in state["runs"] if run.get("task_id") not in task_ids]
+        _save_state()
+    for run_id in run_ids:
+        _delete_run_result(run_id)
+    return True
 
 
 def _update_project(
@@ -460,39 +543,29 @@ def _update_project(
     version: str | None = None,
 ) -> dict | None:
     """Update a project's name/description/version. ``None`` means "leave as is"."""
-    with _db_conn() as conn:
-        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
-        if row is None:
+    with _STATE_LOCK:
+        state = _state()
+        project = _find_project(state, project_id)
+        if project is None:
             return None
-        new_name = row["name"] if name is None else name.strip() or row["name"]
+        new_name = project.get("name", "") if name is None else (name.strip() or project.get("name", ""))
         if (
             name is not None
-            and new_name != row["name"]
-            and conn.execute(
-                "SELECT id FROM projects WHERE name = ? AND id != ?",
-                (new_name, project_id),
-            ).fetchone()
+            and new_name != project.get("name")
+            and any(
+                other.get("name") == new_name and other.get("id") != project_id
+                for other in state["projects"]
+            )
         ):
             return None
-        new_desc = row["description"] if description is None else description.strip()
-        new_version = (
-            row["version"]
-            if version is None
-            else _normalize_project_version(version)
-        )
-        conn.execute(
-            "UPDATE projects SET name = ?, description = ?, version = ?, updated_at = ? "
-            "WHERE id = ?",
-            (new_name, new_desc, new_version, time.time(), project_id),
-        )
-        row = conn.execute(
-            """
-            SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS task_count
-            FROM projects p WHERE p.id = ?
-            """,
-            (project_id,),
-        ).fetchone()
-        return _project_dict(conn, row)
+        project["name"] = new_name
+        if description is not None:
+            project["description"] = description.strip()
+        if version is not None:
+            project["version"] = _normalize_project_version(version)
+        project["updated_at"] = time.time()
+        _save_state()
+        return _project_view(state, project)
 
 
 def _update_task(
@@ -508,124 +581,87 @@ def _update_task(
     分析项改动只影响任务配置，下一次运行会按新配置执行并产生新实例；
     已有实例的历史结果不会被改写。
     """
-    with _db_conn() as conn:
-        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        if row is None:
+    with _STATE_LOCK:
+        state = _state()
+        task = _find_task(state, task_id)
+        if task is None:
             return None
-        new_name = row["name"] if name is None else name.strip() or row["name"]
-        new_desc = row["description"] if description is None else description.strip()
-        new_mode = row["mode"] if mode is None else (mode if mode in ("single", "multi", "scan") else row["mode"])
-        new_caps = (
-            row["capabilities"]
-            if capabilities is None
-            else ",".join(item for item in capabilities if item)
-        )
-        new_modules = row["modules"] if modules is None else modules.strip()
-        conn.execute(
-            """
-            UPDATE tasks SET name = ?, description = ?, mode = ?, capabilities = ?,
-                modules = ?, updated_at = ? WHERE id = ?
-            """,
-            (new_name, new_desc, new_mode, new_caps, new_modules, time.time(), task_id),
-        )
-        row = conn.execute(
-            """
-            SELECT t.*, p.name AS project_name FROM tasks t
-            LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?
-            """,
-            (task_id,),
-        ).fetchone()
-        return _task_dict(row)
+        if name is not None:
+            task["name"] = name.strip() or task.get("name", "")
+        if description is not None:
+            task["description"] = description.strip()
+        if mode in ("single", "multi", "scan"):
+            task["mode"] = mode
+        if capabilities is not None:
+            task["capabilities"] = [item for item in capabilities if item]
+        if modules is not None:
+            task["modules"] = modules.strip()
+        task["updated_at"] = time.time()
+        _save_state()
+        return _task_view(state, task)
 
 
 def _list_task_runs(task_id: int) -> list[dict]:
     """任务下的全部实例，按序号倒序（最新的在前）。"""
-    with _db_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM task_runs WHERE task_id = ? ORDER BY seq DESC, id DESC",
-            (task_id,),
-        ).fetchall()
-        return [_run_dict(row) for row in rows]
+    with _STATE_LOCK:
+        state = _state()
+        runs = [run for run in state["runs"] if run.get("task_id") == task_id]
+        runs.sort(key=lambda item: (item.get("seq") or 0, item.get("id") or 0), reverse=True)
+        return [_run_view(run) for run in runs]
 
 
 def _get_task_run(run_id: int) -> dict | None:
     """实例详情（含完整分析结果），用于回放某一次运行。"""
-    with _db_conn() as conn:
-        row = conn.execute(
-            """
-            SELECT r.*, t.name AS task_name, t.project_id, p.name AS project_name
-            FROM task_runs r
-            JOIN tasks t ON t.id = r.task_id
-            LEFT JOIN projects p ON p.id = t.project_id
-            WHERE r.id = ?
-            """,
-            (run_id,),
-        ).fetchone()
-        if row is None:
+    with _STATE_LOCK:
+        state = _state()
+        run = _find_run(state, run_id)
+        task = _find_task(state, run.get("task_id")) if run else None
+        if run is None or task is None:
             return None
-        run = _run_dict(row)
-        run["task_name"] = row["task_name"]
-        run["project_id"] = row["project_id"]
-        run["project_name"] = row["project_name"]
-        try:
-            run["result"] = json.loads(row["result_json"] or "null")
-        except (TypeError, ValueError):
-            run["result"] = None
-        return run
+        view = _run_view(run)
+        view["task_name"] = task.get("name")
+        view["project_id"] = task.get("project_id")
+        project = _find_project(state, task.get("project_id"))
+        view["project_name"] = project["name"] if project else None
+        view["result"] = _read_run_result(run.get("id"))
+        return view
 
 
 def _delete_task_run(run_id: int) -> bool:
-    with _db_conn() as conn:
-        cursor = conn.execute("DELETE FROM task_runs WHERE id = ?", (run_id,))
-        return cursor.rowcount > 0
-
-
-def _task_dict(row, extra: dict | None = None) -> dict:
-    task = {
-        "id": row["id"],
-        "project_id": row["project_id"],
-        "project_name": row["project_name"] if "project_name" in row.keys() else None,
-        "name": row["name"],
-        "description": row["description"] if "description" in row.keys() else "",
-        "status": row["status"],
-        "target_name": row["target_name"],
-        "target_path": row["target_path"],
-        "target_sha256": row["target_sha256"],
-        "target_size": row["target_size"],
-        "mode": row["mode"],
-        "capabilities": _caps_list(row["capabilities"]),
-        "modules": row["modules"],
-        "command": _json_list(row["command"]),
-        "exit_code": row["exit_code"],
-        "duration_ms": row["duration_ms"],
-        "analyzer_count": row["analyzer_count"],
-        "finding_count": row["finding_count"],
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
-    }
-    if extra:
-        task.update(extra)
-    return task
-
-
-def _run_dict(row) -> dict:
-    return {
-        "id": row["id"],
-        "task_id": row["task_id"],
-        "seq": row["seq"],
-        "status": row["status"],
-        "target_name": row["target_name"],
-        "target_path": row["target_path"],
-        "mode": row["mode"],
-        "capabilities": _caps_list(row["capabilities"]),
-        "modules": row["modules"],
-        "command": _json_list(row["command"]),
-        "exit_code": row["exit_code"],
-        "duration_ms": row["duration_ms"],
-        "analyzer_count": row["analyzer_count"],
-        "finding_count": row["finding_count"],
-        "created_at": row["created_at"],
-    }
+    with _STATE_LOCK:
+        state = _state()
+        run = _find_run(state, run_id)
+        if run is None:
+            return False
+        task = _find_task(state, run.get("task_id"))
+        state["runs"] = [item for item in state["runs"] if item.get("id") != run_id]
+        if task is not None:
+            # 删除的恰好是任务的最近实例时，把汇总字段回退到剩下最新的那一个
+            remaining = [
+                item for item in state["runs"] if item.get("task_id") == task["id"]
+            ]
+            if remaining:
+                latest = max(
+                    remaining,
+                    key=lambda item: (item.get("seq") or 0, item.get("id") or 0),
+                )
+                task["last_run_id"] = latest["id"]
+                for key in (
+                    "status",
+                    "command",
+                    "exit_code",
+                    "duration_ms",
+                    "analyzer_count",
+                    "finding_count",
+                    "severity_counts",
+                    "error_message",
+                ):
+                    task[key] = latest.get(key)
+            else:
+                task["last_run_id"] = None
+        _save_state()
+    _delete_run_result(run_id)
+    return True
 
 
 def _without_report(data: dict) -> dict:
@@ -648,12 +684,10 @@ def _create_task(
 ) -> dict | None:
     """把一次分析结果落到「任务 + 实例」两层。
 
-    任务是配置容器（同项目下同名任务会被复用），实例（task_runs）记录
+    任务是配置容器（同项目下同名任务会被复用），实例（运行记录）保存
     这次运行的完整结果。返回的任务 dict 额外带 ``run``（本次实例）、
     ``run_seq``（实例序号）与 ``run_count``（实例总数）。
     """
-    if _get_project(project_id) is None:
-        return None
     payload = data.get("payload") if isinstance(data, dict) else None
     result = (payload or {}).get("result") if isinstance(payload, dict) else None
     target = result.get("target") if isinstance(result, dict) and isinstance(result.get("target"), dict) else {}
@@ -663,277 +697,178 @@ def _create_task(
         findings = []
     name = task_name.strip() or f"{target_name or '任务'}·{time.strftime('%Y-%m-%d %H:%M:%S')}"
     now = time.time()
-    joined_caps = ",".join(capabilities)
-    result_json = json.dumps(_without_report(data), ensure_ascii=False)
-    status = "success" if data.get("ok") else "error"
-    error_message = data.get("error")
-    if not isinstance(error_message, str):
-        error_message = ""
-    with _db_conn() as conn:
+    summary = _run_summary(data, findings, results)
+    with _STATE_LOCK:
+        state = _state()
+        if _find_project(state, project_id) is None:
+            return None
         # 同项目下同名任务复用为配置容器：更新目标/配置摘要，结果写到新实例
-        existing = conn.execute(
-            "SELECT id FROM tasks WHERE project_id = ? AND name = ? ORDER BY id LIMIT 1",
-            (project_id, name),
-        ).fetchone()
-        if existing is not None:
-            task_id = existing["id"]
-            conn.execute(
-                """
-                UPDATE tasks SET status = ?, target_name = ?, target_path = ?, target_sha256 = ?,
-                    target_size = ?, mode = ?, capabilities = ?, modules = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    status,
-                    target_name or target.get("name") or "",
-                    target_path or target.get("path") or "",
-                    target.get("sha256"),
-                    target.get("size"),
-                    mode,
-                    joined_caps,
-                    modules,
-                    now,
-                    task_id,
-                ),
-            )
-        else:
-            cursor = conn.execute(
-                """
-                INSERT INTO tasks (
-                    project_id, name, description, status, target_name, target_path,
-                    target_sha256, target_size, mode, capabilities, modules,
-                    result_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    project_id,
-                    name,
-                    description,
-                    status,
-                    target_name or target.get("name") or "",
-                    target_path or target.get("path") or "",
-                    target.get("sha256"),
-                    target.get("size"),
-                    mode,
-                    joined_caps,
-                    modules,
-                    "{}",
-                    now,
-                    now,
-                ),
-            )
-            task_id = cursor.lastrowid
-        seq_row = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM task_runs WHERE task_id = ?",
-            (task_id,),
-        ).fetchone()
-        seq = int(seq_row["next"])
-        run_cursor = conn.execute(
-            """
-            INSERT INTO task_runs (
-                task_id, seq, status, target_name, target_path, mode, capabilities, modules,
-                command, exit_code, duration_ms, analyzer_count, finding_count,
-                severity_counts, error_message, result_json, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+        task = next(
             (
-                task_id,
-                seq,
-                status,
-                target_name or target.get("name") or "",
-                target_path or target.get("path") or "",
-                mode,
-                joined_caps,
-                modules,
-                json.dumps(data.get("command") or [], ensure_ascii=False),
-                data.get("exit_code"),
-                data.get("duration_ms"),
-                len(results),
-                len(findings),
-                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
-                error_message,
-                result_json,
-                now,
+                item
+                for item in state["tasks"]
+                if item.get("project_id") == project_id and item.get("name") == name
             ),
+            None,
         )
-        run_row = conn.execute(
-            "SELECT * FROM task_runs WHERE id = ?", (run_cursor.lastrowid,)
-        ).fetchone()
-        # 任务上的聚合列保留最近一次实例的摘要：旧视图（总览/任务管理）直接读它们
-        conn.execute(
-            """
-            UPDATE tasks SET command = ?, exit_code = ?, duration_ms = ?, analyzer_count = ?,
-                finding_count = ?, severity_counts = ?, error_message = ?, result_json = ?
-            WHERE id = ?
-            """,
-            (
-                json.dumps(data.get("command") or [], ensure_ascii=False),
-                data.get("exit_code"),
-                data.get("duration_ms"),
-                len(results),
-                len(findings),
-                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
-                error_message,
-                result_json,
-                task_id,
-            ),
+        if task is None:
+            task = {
+                "id": state["next"]["task"],
+                "project_id": project_id,
+                "name": name,
+                "description": description,
+                "created_at": now,
+            }
+            state["next"]["task"] += 1
+            state["tasks"].append(task)
+        task.update(
+            {
+                "target_name": target_name or target.get("name") or "",
+                "target_path": target_path or target.get("path") or "",
+                "target_sha256": target.get("sha256"),
+                "target_size": target.get("size"),
+                "mode": mode,
+                "capabilities": [item for item in capabilities if item],
+                "modules": modules,
+                "updated_at": now,
+                **summary,
+            }
         )
-        row = conn.execute(
-            """
-            SELECT t.*, p.name AS project_name FROM tasks t
-            LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?
-            """, (task_id,)
-        ).fetchone()
-        task = _task_dict(row)
-        task["run"] = _run_dict(run_row)
-        task["run_seq"] = seq
-        task["run_count"] = conn.execute(
-            "SELECT COUNT(*) FROM task_runs WHERE task_id = ?", (task_id,)
-        ).fetchone()[0]
-        return task
+        run = {
+            "id": state["next"]["run"],
+            "task_id": task["id"],
+            "seq": _next_run_seq(state, task["id"]),
+            "target_name": task["target_name"],
+            "target_path": task["target_path"],
+            "mode": task["mode"],
+            "capabilities": list(task["capabilities"]),
+            "modules": task["modules"],
+            "created_at": now,
+            **summary,
+        }
+        state["next"]["run"] += 1
+        state["runs"].append(run)
+        # 任务的汇总字段与 result 跟随最近一次实例
+        task["last_run_id"] = run["id"]
+        _write_run_result(run["id"], _without_report(data))
+        _save_state()
+        view = _task_view(state, task)
+        view["run"] = _run_view(run)
+        view["run_seq"] = run["seq"]
+        view["run_count"] = sum(
+            1 for item in state["runs"] if item.get("task_id") == task["id"]
+        )
+        return view
 
 
 def _create_running_run(task_id: int) -> dict | None:
-    """异步运行入口：立即插入一条 status=running 的实例并返回。
+    """异步运行入口：立即追加一条 status=running 的实例并返回。
 
     后台线程执行完毕后由 _finish_task_run 回填状态与结果。
     """
     now = time.time()
-    with _db_conn() as conn:
-        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    with _STATE_LOCK:
+        state = _state()
+        task = _find_task(state, task_id)
         if task is None:
             return None
-        seq_row = conn.execute(
-            "SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM task_runs WHERE task_id = ?",
-            (task_id,),
-        ).fetchone()
-        seq = int(seq_row["next"])
-        cursor = conn.execute(
-            """
-            INSERT INTO task_runs (
-                task_id, seq, status, target_name, target_path, mode, capabilities, modules,
-                result_json, created_at
-            ) VALUES (?, ?, 'running', ?, ?, ?, ?, ?, '{}', ?)
-            """,
-            (
-                task_id,
-                seq,
-                task["target_name"],
-                task["target_path"],
-                task["mode"],
-                task["capabilities"],
-                task["modules"],
-                now,
-            ),
-        )
-        row = conn.execute("SELECT * FROM task_runs WHERE id = ?", (cursor.lastrowid,)).fetchone()
-        conn.execute(
-            "UPDATE tasks SET status = 'running', updated_at = ? WHERE id = ?",
-            (now, task_id),
-        )
-        return _run_dict(row)
+        run = {
+            "id": state["next"]["run"],
+            "task_id": task_id,
+            "seq": _next_run_seq(state, task_id),
+            "status": "running",
+            "target_name": task.get("target_name", ""),
+            "target_path": task.get("target_path", ""),
+            "mode": task.get("mode", "multi"),
+            "capabilities": list(task.get("capabilities") or []),
+            "modules": task.get("modules", ""),
+            "command": [],
+            "exit_code": None,
+            "duration_ms": None,
+            "analyzer_count": 0,
+            "finding_count": 0,
+            "severity_counts": _empty_severity_counts(),
+            "error_message": "",
+            "created_at": now,
+        }
+        state["next"]["run"] += 1
+        state["runs"].append(run)
+        task["status"] = "running"
+        task["updated_at"] = now
+        _save_state()
+        return _run_view(run)
 
 
 def _finish_task_run(run_id: int, data: dict) -> None:
-    """异步运行完成：把结果回填到 running 实例，并刷新任务聚合列。"""
+    """异步运行完成：把结果回填到 running 实例，并刷新任务汇总字段。"""
     payload = data.get("payload") if isinstance(data, dict) else None
     result = (payload or {}).get("result") if isinstance(payload, dict) else None
     results = result.get("results") if isinstance(result, dict) and isinstance(result.get("results"), dict) else {}
     findings = result.get("findings") if isinstance(result, dict) else []
     if not isinstance(findings, list):
         findings = []
-    status = "success" if data.get("ok") else "error"
-    error_message = data.get("error")
-    if not isinstance(error_message, str):
-        error_message = ""
+    summary = _run_summary(data, findings, results)
     now = time.time()
-    with _db_conn() as conn:
-        run = conn.execute("SELECT * FROM task_runs WHERE id = ?", (run_id,)).fetchone()
+    with _STATE_LOCK:
+        state = _state()
+        run = _find_run(state, run_id)
         if run is None:
             return
-        conn.execute(
-            """
-            UPDATE task_runs SET status = ?, command = ?, exit_code = ?, duration_ms = ?,
-                analyzer_count = ?, finding_count = ?, severity_counts = ?,
-                error_message = ?, result_json = ?
-            WHERE id = ?
-            """,
-            (
-                status,
-                json.dumps(data.get("command") or [], ensure_ascii=False),
-                data.get("exit_code"),
-                data.get("duration_ms"),
-                len(results),
-                len(findings),
-                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
-                error_message,
-                json.dumps(_without_report(data), ensure_ascii=False),
-                run_id,
-            ),
-        )
-        # 任务聚合列跟随最近一次实例；running 实例结束时任务也回到终态
-        conn.execute(
-            """
-            UPDATE tasks SET status = ?, command = ?, exit_code = ?, duration_ms = ?,
-                analyzer_count = ?, finding_count = ?, severity_counts = ?,
-                error_message = ?, result_json = ?, updated_at = ?
-            WHERE id = ?
-            """,
-            (
-                status,
-                json.dumps(data.get("command") or [], ensure_ascii=False),
-                data.get("exit_code"),
-                data.get("duration_ms"),
-                len(results),
-                len(findings),
-                json.dumps(_severity_counts_from_findings(findings), ensure_ascii=False),
-                error_message,
-                json.dumps(_without_report(data), ensure_ascii=False),
-                now,
-                run["task_id"],
-            ),
-        )
+        run.update(summary)
+        task = _find_task(state, run.get("task_id"))
+        if task is not None:
+            task.update(summary)
+            task["updated_at"] = now
+            task["last_run_id"] = run_id
+        _write_run_result(run_id, _without_report(data))
+        _save_state()
 
 
 def _list_tasks(project_id: int | None = None) -> list[dict]:
-    sql = """
-        SELECT t.*, p.name AS project_name,
-            (SELECT COUNT(*) FROM task_runs r WHERE r.task_id = t.id) AS run_count
-        FROM tasks t
-        LEFT JOIN projects p ON p.id = t.project_id
-    """
-    params: tuple = ()
-    if project_id is not None:
-        sql += " WHERE t.project_id = ?"
-        params = (project_id,)
-    sql += " ORDER BY t.created_at DESC, t.id DESC"
-    with _db_conn() as conn:
-        rows = conn.execute(sql, params).fetchall()
-        return [_task_dict(row, extra={"run_count": row["run_count"]}) for row in rows]
+    with _STATE_LOCK:
+        state = _state()
+        run_counts: dict[int, int] = {}
+        for run in state["runs"]:
+            task_id = run.get("task_id")
+            run_counts[task_id] = run_counts.get(task_id, 0) + 1
+        tasks = [
+            task
+            for task in state["tasks"]
+            if project_id is None or task.get("project_id") == project_id
+        ]
+        tasks.sort(
+            key=lambda item: (item.get("created_at") or 0, item.get("id") or 0),
+            reverse=True,
+        )
+        return [
+            _task_view(state, task, extra={"run_count": run_counts.get(task.get("id"), 0)})
+            for task in tasks
+        ]
 
 
 def _get_task(task_id: int) -> dict | None:
-    with _db_conn() as conn:
-        row = conn.execute(
-            """
-            SELECT t.*, p.name AS project_name FROM tasks t
-            LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ?
-            """, (task_id,)
-        ).fetchone()
-        if row is None:
+    with _STATE_LOCK:
+        state = _state()
+        task = _find_task(state, task_id)
+        if task is None:
             return None
-        task = _task_dict(row)
-        try:
-            task["result"] = json.loads(row["result_json"] or "null")
-        except (TypeError, ValueError):
-            task["result"] = None
-        return task
+        view = _task_view(state, task)
+        view["result"] = _read_run_result(task.get("last_run_id"))
+        return view
 
 
 def _delete_task(task_id: int) -> bool:
-    with _db_conn() as conn:
-        cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
-        return cursor.rowcount > 0
+    with _STATE_LOCK:
+        state = _state()
+        if _find_task(state, task_id) is None:
+            return False
+        run_ids = [run.get("id") for run in state["runs"] if run.get("task_id") == task_id]
+        state["tasks"] = [task for task in state["tasks"] if task.get("id") != task_id]
+        state["runs"] = [run for run in state["runs"] if run.get("task_id") != task_id]
+        _save_state()
+    for run_id in run_ids:
+        _delete_run_result(run_id)
+    return True
 
 
 def _analysis_in_flight() -> dict | None:
@@ -975,24 +910,38 @@ def _job_summary() -> dict:
 
 def _overview_payload() -> dict:
     """Aggregate everything the overview page needs in one round trip."""
-    with _db_conn() as conn:
-        project_rows = conn.execute(
-            "SELECT id, name, description, created_at FROM projects"
-        ).fetchall()
-        task_rows = conn.execute(
-            """
-            SELECT t.id, t.project_id, t.name, t.status, t.target_name,
-                   t.duration_ms, t.finding_count, t.severity_counts,
-                   t.error_message, t.created_at,
-                   p.name AS project_name,
-                   CASE WHEN t.severity_counts = ''
-                             OR (t.status != 'success' AND t.error_message = '')
-                        THEN t.result_json ELSE '' END AS legacy_json
-            FROM tasks t
-            LEFT JOIN projects p ON p.id = t.project_id
-            ORDER BY t.created_at DESC, t.id DESC
-            """
-        ).fetchall()
+    with _STATE_LOCK:
+        state = _state()
+        project_rows = [
+            {
+                "id": project["id"],
+                "name": project.get("name", ""),
+                "description": project.get("description", ""),
+                "created_at": project.get("created_at"),
+            }
+            for project in state["projects"]
+        ]
+        project_names = {row["id"]: row["name"] for row in project_rows}
+        task_rows = [
+            {
+                "id": task.get("id"),
+                "project_id": task.get("project_id"),
+                "name": task.get("name", ""),
+                "status": task.get("status") or "",
+                "target_name": task.get("target_name", ""),
+                "duration_ms": task.get("duration_ms"),
+                "finding_count": task.get("finding_count") or 0,
+                "severity_counts": task.get("severity_counts"),
+                "error_message": task.get("error_message") or "",
+                "created_at": task.get("created_at"),
+                "project_name": project_names.get(task.get("project_id")),
+            }
+            for task in state["tasks"]
+        ]
+    task_rows.sort(
+        key=lambda item: (item.get("created_at") or 0, item.get("id") or 0),
+        reverse=True,
+    )
 
     projects: dict[int, dict] = {}
     for row in project_rows:
@@ -1034,14 +983,8 @@ def _overview_payload() -> dict:
             findings = 0
         finding_total += findings
 
-        severity = _parse_severity_counts(row["severity_counts"])
+        severity = _parse_severity_counts(row["severity_counts"]) or _empty_severity_counts()
         error_message = (row["error_message"] or "").strip()
-        if severity is None or (not ok and not error_message):
-            legacy_severity, legacy_error = _legacy_result_parts(row)
-            if severity is None:
-                severity = legacy_severity
-            if not error_message:
-                error_message = legacy_error.strip()
         for key in _SEVERITY_ORDER:
             severity_total[key] += severity[key]
 
@@ -1289,30 +1232,61 @@ def _preset_path(preset_id: str) -> Path | None:
 
 
 def _list_presets() -> list[dict]:
+    """列出 presets/*.json 里的分析脚本，并把全量快照同步进本地数据库。
+
+    JSON 文件是唯一真相源（它受 git 管理、随仓库分发）；web.db 里的
+    presets 表只是读取时重新对齐的镜像，两者不一致时以文件为准。
+    """
     directory = Path(PRESETS_DIR)
-    if not directory.is_dir():
-        return []
     presets = []
-    for path in directory.glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        presets.append(
-            {
-                "id": path.stem,
-                "name": str(data.get("name") or path.stem),
-                "mode": "scan" if data.get("mode") == "scan" else "multi",
-                "capabilities": [
-                    str(item) for item in data.get("capabilities") or [] if item
-                ],
-                "updated_at": path.stat().st_mtime,
-            }
-        )
+    if directory.is_dir():
+        for path in directory.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            presets.append(
+                {
+                    "id": path.stem,
+                    "name": str(data.get("name") or path.stem),
+                    "mode": "scan" if data.get("mode") == "scan" else "multi",
+                    "capabilities": [
+                        str(item) for item in data.get("capabilities") or [] if item
+                    ],
+                    "updated_at": path.stat().st_mtime,
+                }
+            )
     presets.sort(key=lambda item: item["name"].lower())
+    _sync_presets_to_db(presets)
     return presets
+
+
+def _sync_presets_to_db(presets: list[dict]) -> None:
+    """全量对账：文件里有而库里没有的补上，库里多出来的删掉。"""
+    with _db_conn() as conn:
+        stored = {
+            row["id"] for row in conn.execute("SELECT id FROM presets")
+        }
+        current = {preset["id"] for preset in presets}
+        for stale in stored - current:
+            conn.execute("DELETE FROM presets WHERE id = ?", (stale,))
+        for preset in presets:
+            conn.execute(
+                "INSERT INTO presets(id, name, mode, capabilities, updated_at) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+                "mode = excluded.mode, capabilities = excluded.capabilities, "
+                "updated_at = excluded.updated_at",
+                (
+                    preset["id"],
+                    preset["name"],
+                    preset["mode"],
+                    json.dumps(preset["capabilities"], ensure_ascii=False),
+                    preset["updated_at"],
+                ),
+            )
 
 
 def _save_preset(name: str, mode: str, capabilities: list[str]) -> dict:
@@ -2016,7 +1990,7 @@ def _openapi_spec() -> dict:
         query("capability", "单能力模式下的能力 ID（mode=single）"),
         query("capabilities", "多能力模式下的能力 ID 列表，逗号分隔（mode=multi）"),
         query("modules", "组合扫描的模块列表，逗号分隔（mode=scan，默认 basic,advanced,security）"),
-        query("project_id", "写入数据库时所属项目 ID", {"type": "integer", "minimum": 1}),
+        query("project_id", "写入本地任务状态时所属项目 ID", {"type": "integer", "minimum": 1}),
         query("task_name", "任务名称（指定 project_id 时落库）"),
         query("task_description", "任务描述（指定 project_id 时落库）"),
         query("path", "服务器上的绝对路径目标（文件或目录）"),
@@ -2700,7 +2674,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             mode = task["mode"] if task["mode"] in ("single", "multi", "scan") else "multi"
-            # _get_task 返回的 capabilities 已是 list（_task_dict 解析过），无需再解析
+            # _get_task 返回的 capabilities 已是 list（_task_view 转换过），无需再解析
             capabilities = tuple(task["capabilities"] or [])
             modules = task["modules"] or "basic,advanced,security"
             if not _ANALYSIS_LOCK.acquire(timeout=5):

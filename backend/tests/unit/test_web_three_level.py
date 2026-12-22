@@ -1,6 +1,5 @@
-"""三级模型 + 脚本 CRUD 的端到端回归（隔离库 + 假分析结果注入）。"""
+"""三级模型 + 脚本 CRUD 的端到端回归（隔离状态目录 + 假分析结果注入）。"""
 import json
-import sqlite3
 import sys
 import tempfile
 import unittest
@@ -148,26 +147,67 @@ class ThreeLevelTests(unittest.TestCase):
             payload = json.loads(raised.exception.read().decode("utf-8"))
             self.assertIn("不能为空", payload["error"])
 
-    # ---------- 迁移：旧库重名自动加后缀 ----------
-    def test_migration_renames_legacy_duplicates(self):
-        legacy = Path(self._tmp.name) / "legacy.db"
-        conn = sqlite3.connect(legacy)
-        conn.execute(
-            "CREATE TABLE projects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,"
-            " description TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+    # ---------- 预置脚本：JSON 为准，读取时同步进本地数据库 ----------
+    def test_presets_are_mirrored_into_db_on_read(self):
+        created = self._post(
+            "/api/presets?name=" + urllib.parse.quote("镜像脚本")
+            + "&mode=multi&capabilities=basic.file"
         )
-        conn.execute(
-            "INSERT INTO projects(name, created_at, updated_at) VALUES ('重名项目', 1.0, 1.0)"
+        pid = created["preset"]["id"]
+        preset_file = Path(console.PRESETS_DIR) / f"{pid}.json"
+        # 保存只写 JSON 文件（presets/ 目录受 git 管理）
+        self.assertTrue(preset_file.is_file())
+        with console._db_conn() as conn:
+            ids = {row["id"] for row in conn.execute("SELECT id FROM presets")}
+        self.assertNotIn(pid, ids, "保存不应该直接写数据库")
+        # 读取时把 JSON 同步进数据库的 presets 表
+        listed = self._json("/api/presets")["presets"]
+        self.assertTrue(any(item["id"] == pid for item in listed))
+        with console._db_conn() as conn:
+            row = conn.execute("SELECT * FROM presets WHERE id = ?", (pid,)).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row["name"], "镜像脚本")
+        self.assertEqual(json.loads(row["capabilities"]), ["basic.file"])
+        # 直接从 git 目录删掉文件（模拟 git 上的变更）→ 下次读取库里的也清掉
+        preset_file.unlink()
+        self._json("/api/presets")
+        with console._db_conn() as conn:
+            ids = {row["id"] for row in conn.execute("SELECT id FROM presets")}
+        self.assertNotIn(pid, ids)
+
+    # ---------- 项目 / 任务：本地状态文件，不进数据库 ----------
+    def test_projects_and_tasks_live_in_the_state_file_not_the_db(self):
+        project = self._mk_project("文件项目")
+        task = console._create_task(
+            project["id"], "文件任务", fake_envelope(), target_name="a.so"
         )
-        conn.execute(
-            "INSERT INTO projects(name, created_at, updated_at) VALUES ('重名项目', 2.0, 2.0)"
+        state_file = console._state_path()
+        self.assertTrue(state_file.is_file())
+        saved = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertIn(project["id"], [p["id"] for p in saved["projects"]])
+        self.assertTrue(any(t["id"] == task["id"] for t in saved["tasks"]))
+        # 完整结果载荷另存成文件，不塞进状态文件
+        self.assertNotIn("result", saved["tasks"][0])
+        self.assertTrue(
+            (console._results_dir() / f"run-{task['run']['id']}.json").is_file()
         )
-        conn.commit(); conn.close()
-        with mock.patch.object(console, "DB_PATH", legacy):
-            with console._db_conn() as conn2:
-                rows = conn2.execute("SELECT name, version FROM projects ORDER BY id").fetchall()
-        self.assertEqual([r["name"] for r in rows], ["重名项目", "重名项目 #2"])
-        self.assertEqual([r["version"] for r in rows], ["", ""])
+        # 数据库里不再有旧的项目 / 任务表
+        with console._db_conn() as conn:
+            tables = {
+                row["name"]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+        self.assertNotIn("projects", tables)
+        self.assertNotIn("tasks", tables)
+        self.assertNotIn("task_runs", tables)
+
+    def test_state_survives_a_restart(self):
+        project = self._mk_project("重启项目")
+        # 模拟服务重启：丢掉内存缓存，重新从磁盘读取
+        console._STATE_CACHE = None
+        console._STATE_CACHE_PATH = None
+        projects = self._json("/api/projects")["projects"]
+        self.assertTrue(any(p["id"] == project["id"] for p in projects))
 
     # ---------- 任务 + 实例 ----------
     def test_same_name_task_appends_runs(self):

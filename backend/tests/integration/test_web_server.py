@@ -149,7 +149,7 @@ class WebConsoleTests(unittest.TestCase):
         self.assertTrue(payload["ok"], payload.get("error"))
         return payload["project"]
 
-    def test_project_and_task_are_persisted_to_sqlite(self):
+    def test_project_and_task_are_persisted_to_local_state(self):
         blob = build_elf64_with_symbols([])
         project = self._create_project("回归项目")
 
@@ -163,6 +163,8 @@ class WebConsoleTests(unittest.TestCase):
         self.assertTrue(response["ok"], response.get("error"))
         self.assertIn("task", response)
         task = response["task"]
+        # 项目与任务落在本地状态文件（不进数据库）
+        self.assertTrue(console._state_path().is_file())
         self.assertEqual(task["project_id"], project["id"])
         self.assertEqual(task["name"], "第一个任务")
         self.assertGreaterEqual(task["analyzer_count"], 1)
