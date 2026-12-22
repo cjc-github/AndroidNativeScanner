@@ -104,11 +104,11 @@ export function OverviewView() {
       <div className="ov-hero">
         <h2>总览</h2>
         <p>
-          SOInsight 是模块化 ELF / Android Native 静态分析工具箱。下面汇总本地数据库里的项目与任务，以及当前服务的运行状态。
+          SOInsight 是模块化 ELF / Android Native 静态分析工具箱。下面汇总本地状态里的项目与任务，以及当前服务的运行状态。
         </p>
         {s.healthChecked && !s.health && (
           <div id="overview-offline" className="note" style={{ marginTop: 12 }}>
-            未连接到本地分析服务，下面只显示本地数据库里已有的记录。
+            未连接到本地分析服务，下面只显示本地状态里已有的记录。
             <button
               className="small"
               type="button"
@@ -126,7 +126,7 @@ export function OverviewView() {
           <div className="lh-main">
             <h2>数据与能力</h2>
             <div className="lh-sub">
-              项目 / 任务 / 风险来自本地 SQLite 聚合，Analyzer 数量来自当前服务。
+              项目 / 任务 / 风险来自本地状态聚合，Analyzer 数量来自当前服务。
             </div>
           </div>
         </div>

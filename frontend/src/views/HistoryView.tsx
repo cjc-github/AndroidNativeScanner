@@ -14,13 +14,13 @@ export function HistoryView() {
       <div className="panel">
         <h2>任务管理</h2>
         <p className="hint" style={{ marginTop: 0 }}>
-          任务与完整分析结果已保存在本地 SQLite 数据库中，刷新页面后仍然保留。
+          任务与完整分析结果已保存在本地状态文件中，刷新页面后仍然保留。
         </p>
         {!s.tasks.length ? (
           <div className="empty-block">
             <div className="eb-title">还没有任务</div>
             <div className="eb-hint">
-              进入项目详情创建任务并运行分析，任务与完整结果会保存在本地数据库，刷新页面不丢失。
+              进入项目详情创建任务并运行分析，任务与完整结果会保存在本地状态文件，刷新页面不丢失。
             </div>
             <div className="eb-actions">
               <button type="button" className="primary" onClick={() => s.setView("config")}>

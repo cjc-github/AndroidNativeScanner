@@ -155,8 +155,8 @@ export function SettingsView() {
           >
             <h2>界面风格</h2>
             <p className="hint" style={{ marginTop: 0 }}>
-              偏好只保存在本机浏览器（localStorage），项目与任务数据保存在本地 SQLite
-              数据库，两者互不影响。
+              偏好只保存在本机浏览器（localStorage），项目与任务数据保存在本地状态
+              文件，两者互不影响。
             </p>
             <select
               className="style-switch"
