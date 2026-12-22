@@ -1,24 +1,41 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useConsole } from "../state";
 import { EmptyVal, Pager, SortTh } from "../components/common";
 import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
 import { sortRows, type SortState } from "../shared/list";
 import type { Project } from "../shared/types";
 
+/** 行尾「⋮」菜单。
+ *
+ *  菜单用 Portal 挂到 document.body、position: fixed 按视口坐标定位：
+ *  表格容器为横向滚动设了 overflow，容器内的绝对定位下拉会被纵向裁掉，
+ *  且「翻到按钮上方」也要求容器内上方有空间——表格只有一行时根本不够。
+ *  Portal 到 body 后不受任何 overflow / 层叠上下文影响，再按视口空间
+ *  决定向下还是向上弹、左右夹在视口内，并随滚动 / 缩放跟着按钮走。
+ */
 function RowMenu({ project }: { project: Project }) {
   const s = useConsole();
   const [open, setOpen] = useState(false);
-  const [up, setUp] = useState(false);
-  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const wrapRef = useRef<HTMLSpanElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    setPos(null);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (wrapRef.current && wrapRef.current.contains(target)) return;
+      if (popRef.current && popRef.current.contains(target)) return;
+      close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") close();
     };
     document.addEventListener("click", onDoc);
     document.addEventListener("keydown", onKey);
@@ -26,28 +43,42 @@ function RowMenu({ project }: { project: Project }) {
       document.removeEventListener("click", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, close]);
 
-  // 表格容器为了横向滚动设了 overflow，纵向也会裁剪绝对定位的下拉：
-  // 下方放不下时给菜单加上 .up 改为向上弹，否则最后一行的菜单点不到。
   useLayoutEffect(() => {
-    if (!open) {
-      setUp(false);
-      return;
-    }
-    const pop = popRef.current;
-    if (!pop) return;
-    const rect = pop.getBoundingClientRect();
-    const wrap = pop.closest(".p-table-wrap");
-    const limit = wrap
-      ? wrap.getBoundingClientRect()
-      : { top: 0, bottom: window.innerHeight };
-    // 下方放不下、且容器内上方还装得下整块菜单，才改成向上弹
-    setUp(rect.bottom > limit.bottom + 1 && rect.top - limit.top > rect.height + 8);
+    if (!open) return;
+    const place = () => {
+      const dots = wrapRef.current?.querySelector<HTMLElement>(".menu-dots");
+      const pop = popRef.current;
+      if (!dots || !pop) return;
+      const a = dots.getBoundingClientRect();
+      const p = pop.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const gap = 6;
+      const edge = 8;
+      let top = a.bottom + gap;
+      // 视口下方放不下、上方有空间就向上弹；两侧都放不下就贴住底边
+      if (top + p.height > vh - edge) {
+        const above = a.top - gap - p.height;
+        top = above >= edge ? above : Math.max(edge, vh - edge - p.height);
+      }
+      const left = Math.min(Math.max(a.right - p.width, edge), vw - p.width - edge);
+      setPos((cur) =>
+        cur && cur.left === left && cur.top === top ? cur : { left, top }
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open]);
 
   return (
-    <span className="menu-wrap" ref={ref}>
+    <span className="menu-wrap" ref={wrapRef}>
       <button
         type="button"
         className="menu-dots"
@@ -57,38 +88,48 @@ function RowMenu({ project }: { project: Project }) {
         title="更多操作"
         onClick={(e) => {
           e.stopPropagation();
-          setOpen((v) => !v);
+          if (open) close();
+          else setOpen(true);
         }}
       >
         ⋮
       </button>
-      <div
-        className={"menu-pop" + (open ? " open" : "") + (up ? " up" : "")}
-        ref={popRef}
-        role="menu"
-      >
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setOpen(false);
-            s.openEditModal("project", project);
-          }}
-        >
-          编辑项目…
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          className="danger"
-          onClick={() => {
-            setOpen(false);
-            s.requestDeleteProject(project);
-          }}
-        >
-          删除项目…
-        </button>
-      </div>
+      {open &&
+        createPortal(
+          <div
+            className="menu-pop open"
+            ref={popRef}
+            role="menu"
+            style={
+              pos
+                ? { left: pos.left, top: pos.top }
+                : { left: 0, top: 0, visibility: "hidden" }
+            }
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                close();
+                s.openEditModal("project", project);
+              }}
+            >
+              编辑项目…
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="danger"
+              onClick={() => {
+                close();
+                s.requestDeleteProject(project);
+              }}
+            >
+              删除项目…
+            </button>
+          </div>,
+          document.body
+        )}
     </span>
   );
 }

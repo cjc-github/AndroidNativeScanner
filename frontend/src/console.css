@@ -802,15 +802,13 @@ table.data td.wrap { word-break: break-all; }
   letter-spacing: 0;
 }
 .menu-dots:hover { background: var(--surface-2); color: var(--text); }
+/* 行尾菜单用 Portal 挂到 body、fixed 按视口坐标定位（见 ProjectsView.RowMenu），
+   不受表格容器 overflow 裁剪；层级在内容之上、模态遮罩（1000）之下 */
 .menu-pop {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 60; min-width: 132px;
+  position: fixed; z-index: 900; min-width: 132px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 9px;
-  box-shadow: 0 6px 22px rgba(22, 35, 43, .14); padding: 4px; display: none;
+  box-shadow: 0 6px 22px rgba(22, 35, 43, .14); padding: 4px;
 }
-.menu-pop.open { display: block; }
-/* 表格容器为了横向滚动设了 overflow，会连带裁剪纵向绝对定位：
-   下方空间不够时改为向上弹，保证最后一行也能点到菜单项 */
-.menu-pop.up { top: auto; bottom: calc(100% + 4px); }
 .menu-pop button {
   display: block; width: 100%; text-align: left; padding: 7px 10px; border: none;
   border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 12.5px;
