@@ -4,32 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SOInsight 深度分析台</title>
+<!-- 与主控制台共用同一套界面风格色板（A–H，来自 /theme.css），
+     切换界面风格后两个页面的配色一致。 -->
+<link rel="stylesheet" href="/theme.css">
+<script>
+try { document.documentElement.dataset.style = localStorage.getItem("soinsight-console-style") || "b"; } catch (e) {}
+</script>
 <style>
-  :root {
-    --bg: #f4f7f8;
-    --surface: #ffffff;
-    --surface-2: #f8fafb;
-    --border: #dfe7ea;
-    --border-strong: #c8d4da;
-    --text: #16232b;
-    --muted: #5b7080;
-    --accent: #0f766e;
-    --accent-strong: #115e59;
-    --accent-soft: #e7f4f2;
-    --accent-border: #bfe3de;
-    --ok: #15803d; --ok-bg: #e9f7ee; --ok-border: #bfe4cd;
-    --warn: #92600a; --warn-bg: #fdf6e3; --warn-border: #eee0b8;
-    --fail: #b91c1c; --fail-bg: #fbeaea; --fail-border: #eecaca;
-    --info: #4a5b6a; --info-bg: #eef2f5; --info-border: #d8e0e6;
-    --sev-critical: #8b1a1a; --sev-critical-bg: #fbeaea;
-    --sev-high: #b4440e; --sev-high-bg: #fdf0e7;
-    --sev-medium: #92600a; --sev-medium-bg: #fdf6e3;
-    --sev-low: #1e50a8; --sev-low-bg: #eaf1fb;
-    --sev-info: #4a5b6a; --sev-info-bg: #eef2f5;
-    --mono: ui-monospace, "Cascadia Code", Consolas, "Courier New", monospace;
-    --radius: 10px;
-    --shadow: 0 1px 2px rgba(22, 35, 43, .05), 0 1px 8px rgba(22, 35, 43, .04);
-  }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--bg); color: var(--text);
@@ -68,7 +49,7 @@
   #dropzone .file-meta { margin-top: 6px; font-size: 12px; color: var(--muted); }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   button.primary {
-    background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    background: var(--accent); color: var(--on-accent, #fff); border: none; border-radius: 8px;
     padding: 9px 22px; font-size: 14px; cursor: pointer;
   }
   button.primary:hover:not(:disabled) { background: var(--accent-strong); }
@@ -150,7 +131,7 @@
   }
   .pager button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-strong); }
   .pager button:disabled { opacity: .45; cursor: default; }
-  .pager button.current { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .pager button.current { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
   .pager .pg-gap { padding: 0 2px; color: var(--muted); }
   .txt-wrap { display: grid; gap: 10px; }
   .txt-block { border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
