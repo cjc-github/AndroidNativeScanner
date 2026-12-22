@@ -1,0 +1,8 @@
+{
+  "name": "so函数提取",
+  "mode": "multi",
+  "capabilities": [
+    "basic.jni",
+    "basic.symbols"
+  ]
+}
