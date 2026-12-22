@@ -1,6 +1,6 @@
 # 未完成分析能力与技术债
 
-**快照日期：2026-11-09**（与 `feature-status.md`、`project-status.md` 同口径核实）
+**快照日期：2026-12-22**（与 `feature-status.md`、`project-status.md` 同口径核实）
 
 本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 36/46 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
 
@@ -99,7 +99,7 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 | `automation.harness` | ✅ 模板版已落地：从 `automation.fuzz-target` 的候选生成 libFuzzer 风格 C 骨架（缓冲区→data、长度→size、其余填零）；无法满足的参数以警告列出，不猜测；只产源码不执行 | `automation.fuzz-target` |
 | `automation.seed` | ✅ 已落地：按 `advanced.file-format`/`advanced.protocol`/`advanced.constants` 事实生成定向种子，缺失时用通用种子兜底，可选归档 | 真实语料反馈闭环 |
 | `automation.crash-cluster` | 输入是崩溃语料（来自 fuzz），按栈帧/信号/根因线索聚类；fuzz 底座前无输入源 | `automation.fuzz-target` 链路 |
-| `automation.report` | ✅ 已落地：按分析器分节汇总本次运行结果，输出 Text/JSON/Markdown/HTML/SARIF 五格式，可选归档 | 规则引擎 Finding 在调度之后产生，不进入报告快照 |
+| `automation.report` | ✅ 已落地：按分析器分节汇总本次运行结果（含规则引擎与分析器两侧的发现项），输出 Text/JSON/Markdown/HTML/SARIF 五格式，可选归档 | 无核心缺口 |
 | `automation.workflow` | CI Gate 与基线抑制已在 `scan` 以 `--fail-on`/`--baseline` 落地；多目标扫描与目录展开也已实现（`scan` 多路径 + `--include`/`--exclude`），缺的是阶段编排与流水线定义 | 阶段编排引擎 |
 
 ---
@@ -118,7 +118,7 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 | D8 | 多目标 Request 与 Diff 引擎 | ✅ 已落地：`BatchRequest`/`BatchResponse` 与 `AnalysisService.execute_batch()` 支持多目标逐个执行并聚合退出码；`automation.binary-diff` 仍是双目标命令形态 | 统一 Diff 本体（支撑批量对比） |
 | D9 | 动态执行底座 | ✅ 授权门（默认拒绝 + 白名单）、沙箱探测（bwrap/firejail/docker/unshare）、计划/执行分离与双重 opt-in 已落地；采集器计划与 `dlopen` harness 模板已生成 | 真实采集器与事件流 |
 | D10 | AI Provider 抽象 | 无 | 本地优先策略、隐私防护、证据引用、模型版本与成本治理 |
-| D11 | Automation 编排引擎 | 无 | Workflow、CI Gate、Fuzz 编排器、批处理流水线 |
+| D11 | Automation 编排引擎 | 部分落地：CI Gate（`--fail-on`）、基线抑制（`--baseline`/`--update-baseline`）、多目标与目录批量（`scan` 多路径 + `--include`/`--exclude`）、`automation.report`/`seed` 已实现 | `automation.workflow` 阶段编排与流水线定义、`automation.crash-cluster` |
 
 ---
 
@@ -137,10 +137,10 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
                        dynamic.* 余下四项（Phase 5）
 6. AI Provider D10  —— 先 ai.vulnerability-explanation（Finding 已就绪），
                        其余随证据丰富度推进（Phase 6）
-7. automation       —— report/workflow 先行，fuzz 家族最后（Phase 7）
+7. automation       —— report/seed/CI Gate/批处理已就绪；剩 crash-cluster 与 workflow 编排（Phase 7 余项）
 ```
 
-本轮已补齐：`automation.report`（零前置）、`automation.seed`（消费已有 advanced 事实）、
+截至 2026-12-22 已补齐：`automation.report`（零前置）、`automation.seed`（消费已有 advanced 事实）、
 控制流平坦化判定（补上 `obfuscation` 的显式缺口）、多目标 Request + 目录扫描（解锁批量/diff/workflow 的共同前置）、
 污点/参数可控性（提升 `security.vulnerability` 的证据强度；**已完成**：污点函数库可外部配置，source→sink 跨函数链路已接通）、动态采集器计划与 `dlopen` harness 模板。
 

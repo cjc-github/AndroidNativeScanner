@@ -1,12 +1,12 @@
 # SOInsight V2 项目状态与路线图
 
-**状态日期：2026-11-09**
+**状态日期：2026-12-22**
 
 ## 1. 当前里程碑
 
-> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、`basic.file`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`/`basic.jni`/`basic.dataflow`(含污点)/`advanced.strings`/`advanced.constants`/`advanced.algorithm`/`advanced.protocol`/`advanced.file-format`/`advanced.library`/`advanced.compiler`/`advanced.obfuscation`/`security.hardening`/`security.dangerous-api`/`security.vulnerability`/`security.risk`/`security.dynamic-loading`/`automation.seed`/`automation.report`/`dynamic.arguments`/`dynamic.memory`/`dynamic.syscalls`/`dynamic.coverage` 真实 Analyzer、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
+> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、36 项真实 Analyzer（basic 13 / advanced 8 / security 5 / dynamic 5 / automation 5，逐项见 `feature-status.md`）、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
 
-这里的"模块完成"指模块目录、能力 ID、CLI 路由和测试完成；`basic.file`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`/`basic.jni`/`advanced.strings`/`advanced.constants`/`advanced.algorithm`/`advanced.protocol`/`advanced.file-format`/`advanced.library`/`advanced.compiler`/`advanced.obfuscation`/`security.hardening`/`security.dangerous-api`/`security.vulnerability`/`security.risk`/`security.dynamic-loading`/`automation.seed`/`automation.report`/`dynamic.arguments`/`dynamic.memory`/`dynamic.syscalls`/`dynamic.coverage` 是已接入的真实 Analyzer，不代表 46 项业务能力已经实现：AI 族 8 项与 `automation.crash-cluster`/`automation.workflow` 仍只有外壳。
+这里的“模块完成”指模块目录、能力 ID、CLI 路由和测试完成。截至 2026-12-22，`basic` 13 项、`advanced` 8 项、`security` 5 项、`dynamic` 5 项（计划版，默认拒绝执行）、`automation` 5 项已接入真实 Analyzer 或规则，共 36/46 项；AI 族 8 项与 `automation.crash-cluster`/`automation.workflow` 仍只有外壳。
 
 ## 2. 已完成
 
@@ -60,6 +60,12 @@
 - [x] Text/Markdown/HTML 报告展示导出函数签名清单（含 DWARF 参数名联合）；
 - [x] CLI 输出规范 P0/P1/P2：状态列、分组 help、doctor、quiet、TTY 颜色、窄终端布局和 JSON schema 文档。
 
+### Web 控制台与本地存储
+
+- [x] 本地 Web 控制台：`backend/server.py`（薄包装）/ `soinsight/web/console.py`（stdlib HTTP，仅监听回环）——`/api/health`、`/api/modules`、`/api/samples`、`/api/analyze`、`/api/cancel`、`/api/overview`、`/api/projects`、`/api/tasks`、`/api/task-runs`、`/api/presets` 等接口，配套 React 控制台（总览 / 项目管理 / 任务管理 / 分析脚本 / 分析结果 / 设置）与独立深度分析台 `so-scan.html`，8 套界面风格共用 `frontend/public/theme.css`；
+- [x] 三级模型（项目 → 任务 → 运行实例）与异步运行：任务每次运行生成一个实例，支持重跑、取消与汇总（`GET /api/overview`）；
+- [x] 本地存储：项目 / 任务 / 运行实例存 `backend/.soinsight/state.json` + `.soinsight/results/run-<id>.json`（不进 git）；分析脚本 `backend/presets/*.json`（进 git）为真相源，读取时同步进本地 `web.db` 的 `presets` 镜像表；`backend/scripts/migrate_storage.py` 一次性迁移旧数据。
+
 ### 测试
 
 - [x] DAG 排序与循环检测；
@@ -74,7 +80,6 @@
 - [x] YAML 模块/功能点选择、排除、Runtime/输出/能力参数合并；
 - [x] ELF 解析：Header/PHDR/Section/Symbol、ELF32 与 ELF64、截断与越界降级；
 - [x] demangler：ABI 示例向量、真实 libstdc++/libc++/NDK 符号、畸形输入不回退；
-- [x] demangler 与 `cpp_demangle` 参考实现交叉校验（dev 依赖，缺失时跳过）；
 - [x] demangler 与 `cpp_demangle` 参考实现交叉校验（dev 依赖，缺失时跳过）；
 - [x] JNI 解码：普通/重载/转义/默认包；
 - [x] `basic.symbols`：导出函数、去重、stripped、选项、截断、非 ELF、JSON 可序列化；
@@ -94,7 +99,7 @@
 - [x] `advanced.library`：`DT_NEEDED`/SONAME + 符号前缀 + 版本串交叉识别 23 个库指纹，多源标 `corroborated`；
 - [x] `advanced.compiler`：`.comment`/note 横幅与符号佐证、版本号提取、build-id 与 Android note 存在性；
 - [x] `advanced.protocol`：协议关键字与网络符号交叉识别 21 个协议指纹，单源/多源分级；
-- [x] `advanced.obfuscation`：壳/保护器/混淆器签名、OLLVM 符号、分节熵阈值（可配），控制流平坦化明确不在范围内；
+- [x] `advanced.obfuscation`：壳/保护器/混淆器签名、OLLVM 符号、分节熵阈值（可配），控制流平坦化基于 `basic.cfg` 的图形态（间接跳转块占比）判定、阈值可配；
 - [x] 软依赖（`optional_requires`）：Planner 仅排序不拉入、缺席时 `context.optional()` 降级、未注册软依赖忽略、缓存按参与的可选依赖分键；
 - [x] `basic.jni`（JNI 注册表）：静态 `Java_*` 导出 + 动态 `RegisterNatives` 表还原（`.data.rel.ro` + RELATIVE 重定位驱动，strip 后仍可还原并降级为地址）；
 - [x] `automation.binary-diff`（符号级）：`diff OLD NEW` 双输入、按 mangled name 匹配、增删/移动/大小变化分类、`default_enabled=False` 不进默认扫描集；
@@ -167,10 +172,10 @@ basic.file → basic.elf → security.hardening → Finding → JSON
 
 1. 实现并注册 `basic.file`（✅ 已完成）；
 2. 实现并注册 `basic.elf`（✅ 已完成）；
-3. 实现 `security.hardening` 和基础规则（✅ hardening 已完成；基础规则待做）；
-4. 固化数据字段与依赖（待做）；
+3. 实现 `security.hardening` 和基础规则（✅ hardening 与三条内置安全规则均已完成）；
+4. 固化数据字段与依赖（✅ 已完成：Target/Result/Finding/Diagnostic 模型与依赖 DAG）；
 5. 增加 `quick`/`security` Profile（✅ 已完成）；
-6. 增加非 ELF、损坏 ELF、工具缺失测试（✅ 非 ELF、截断 ELF、未知字段降级已覆盖；工具缺失待做）；
+6. 增加非 ELF、损坏 ELF、工具缺失测试（✅ 非 ELF、截断 ELF、未知字段降级与 doctor 缺工具降级已覆盖）；
 7. 与 V1 样本结果对照（待做）。
 
 验收：
@@ -234,9 +239,9 @@ soinsight scan libfoo.so --module-available basic,security --format json
 ### Phase 5：动态分析
 
 - 明确授权和隔离执行器（✅ 已完成：默认拒绝的授权门、沙箱探测、计划/执行分离与双重 opt-in）；
-- 采集器与 harness（未做：`dynamic.trace` 已完成判定链，但还不采集事件）；
-- Trace、参数、内存、系统调用和覆盖率；
-- 静态/动态结果关联。
+- 采集器与 harness（harness 模板 ✅ 已落地：`dlopen` 驱动模板只产源码不编译不运行；**真实采集器仍未做**：`dynamic.trace` 已完成判定链，但不采集事件）；
+- Trace、参数、内存、系统调用和覆盖率（✅ 五项计划版已接入：授权 → 沙箱探测 → 计划三态，`executed: false`，不启动进程）；
+- 静态/动态结果关联（未做）。
 
 ### Phase 6：AI 分析
 
@@ -248,9 +253,10 @@ soinsight scan libfoo.so --module-available basic,security --format json
 ### Phase 7：自动化
 
 - Binary Diff（✅ 符号级已完成：`diff OLD NEW` 报告函数集增删移与大小变化；函数体/CFG 级对比未做）；
-- Fuzz Target（✅ 静态版已完成：导出/JNI 排序与参数形状归类）/Harness（✅ 模板版已完成：参数映射 + 不可满足参数警告，只产源码不执行）/Seed；
-- Crash 聚类；
-- 报告流水线、批处理、CI Gate 和 Workflow。
+- Fuzz Target（✅ 静态版已完成：导出/JNI 排序与参数形状归类）/Harness（✅ 模板版已完成：参数映射 + 不可满足参数警告，只产源码不执行）/Seed（✅ 已完成：按格式/协议/常量事实生成定向种子）；
+- 报告流水线（✅ 已完成：`automation.report` 汇总本次运行结果，输出 Text/JSON/Markdown/HTML/SARIF 五格式）；
+- 批处理与 CI Gate（✅ 已完成：`scan` 多路径 / 目录展开、`--fail-on`、`--baseline`/`--update-baseline`）；
+- Crash 聚类与 Workflow 编排（未做：`automation.crash-cluster`、`automation.workflow` 仍只有外壳）。
 
 ## 6. 当前不可宣称
 

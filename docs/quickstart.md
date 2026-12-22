@@ -146,7 +146,9 @@ python3 backend/server.py --no-open   # 不自动打开浏览器
 
 用浏览器打开提示的地址即可。支持三种目标来源：**拖拽 / 点击上传 .so 文件**、**填写服务器上已有的绝对路径**、**直接选 `backend/in/` 目录里的样本**。分析后端就是 `soinsight` CLI（`--format json`），所以 CLI 能跑的能力，网页里都能跑。
 
-`backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景。
+`backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景（入口在「设置 → 运行环境」）。
+
+控制台有六个视图：总览 / 项目管理 / 任务管理 / 分析脚本 / 分析结果 / 设置；提供 8 套界面风格（快捷键 1–8 可切换，也可在「设置 → 界面风格」选择）。数据存放：项目 / 任务 / 运行实例存本地文件 `backend/.soinsight/state.json`（不进 git）；分析脚本存 `backend/presets/*.json`（进 git，可随仓库共享），读取时同步进本地 `web.db` 仅作镜像。
 
 主控制台前端是 React 应用，源码在 `frontend/`，构建产物已经提交，运行时不依赖 Node。需要改前端时：
 

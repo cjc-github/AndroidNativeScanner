@@ -86,7 +86,7 @@ URL/敏感凭据/Base64 分类并归属到 ELF 分节；截断时给出 `STRINGS
 
 `advanced.protocol` 用协议关键字与消息头常量（`GET /`、`HTTP/1.1`、`MQTT`、`Sec-WebSocket-Key`、`grpc-status`、`RTSP/1.0` 等）加网络侧符号（`SSL_read`/`SSL_CTX_new`、`MQTTClient_*`、`grpc_*`、`PQconnectdb`、`redisCommand`）做链接级协议特征识别，覆盖 Web/传输/消息/RPC/媒体/数据库/IoT/VPN 共 21 个指纹。语义级识别需要动态证据，不在此能力范围内；单源 `single`、多源 `corroborated`。数据结构见 `infrastructure/protocol.py`。
 
-`advanced.obfuscation` 报告加壳与混淆证据：UPX/ASPack/Petite 壳签名、VMProtect/Themida 保护器横幅、OLLVM 特征串与 `__llvm` 辅助符号，以及分节熵值超过阈值（默认 7.0，可由 `entropy_threshold` 调整）的可疑高熵分节。控制流平坦化判定需要比较恢复出的 CFG 形状，属于后续能力，这里不做字节级猜测。信号带类别（packer/protector/obfuscator/packing）与证据，规模由 `max_scan_bytes`/`max_symbols`/`max_section_bytes` 控制，越界记 `OBFUSCATION_INPUT_TRUNCATED`。数据结构见 `infrastructure/obfuscation.py`。
+`advanced.obfuscation` 报告加壳与混淆证据：UPX/ASPack/Petite 壳签名、VMProtect/Themida 保护器横幅、OLLVM 特征串与 `__llvm` 辅助符号，以及分节熵值超过阈值（默认 7.0，可由 `entropy_threshold` 调整）的可疑高熵分节。控制流平坦化判定以 `basic.cfg` 恢复出的图形态为据：以间接跳转结束的基本块占比达到阈值（`flattening` 启用、函数块数 ≥ `flattening_min_blocks` 且 `basic.cfg` 在计划内），阈值可配；普通代码误报率为 0。信号带类别（packer/protector/obfuscator/packing）与证据，规模由 `max_scan_bytes`/`max_symbols`/`max_section_bytes` 控制，越界记 `OBFUSCATION_INPUT_TRUNCATED`。数据结构见 `infrastructure/obfuscation.py`。
 
 ### 2.3 安全分析
 
@@ -243,7 +243,8 @@ automation.harness
 - **安全分析 5 项**：`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`；
 - **动态分析 5 项**（计划版，不执行目标）：`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`；
 - **自动化 5 项**：`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`；
-- 三条内置安全规则：`security.sensitive-string`、`security.hardcoded-url`、`security.encoded-payload`。
+- 三条内置安全规则：`security.sensitive-string`、`security.hardcoded-url`、`security.encoded-payload`；
+- 本地 Web 控制台（`backend/server.py` / `soinsight/web/console.py`，React 控制台 + 深度分析台 `so-scan.html`）与本地存储（项目/任务存 `.soinsight/state.json`，分析脚本 `backend/presets/*.json` 为源、`web.db` 仅作 `presets` 镜像）。
 
 未实现：
 
@@ -252,7 +253,7 @@ automation.harness
 - `automation.workflow`：阶段编排引擎；
 - 动态分析的**真实采集器**（ptrace/frida/eBPF）与事件流；
 - 报告的机器可校验 JSON Schema、外部插件兼容协议、跨阶段资源预算；
-- License、CI 与 V1/V2 Golden 回归。
+- License 与 V1/V2 Golden 回归（CI 已建立：`.github/workflows/tests.yml`）。
 
 “模块已搭建”只表示产品目录、CLI 外壳和技术接入点已建立；是否产出真实分析结果，
 以上面的状态列与 `modules list` 为准。

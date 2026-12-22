@@ -7,7 +7,7 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
 - **产品模块**：基础、高级、安全、动态、AI、自动化；
 - **技术机制**：CLI、Analyzer、Rule、Planner、Scheduler、Renderer、Store 等。
 
-产品模块回答“用户获得什么能力”，技术机制回答“能力如何实现和复用”。当前不引入 Web 服务、微服务或强制数据库。
+产品模块回答“用户获得什么能力”，技术机制回答“能力如何实现和复用”。除了只监听回环地址的本地 Web 控制台（stdlib HTTP + React 构建产物，不引入远程服务/微服务）之外，不引入外部服务依赖；本地存储用 JSON 文件（项目/任务/运行实例）与 SQLite 镜像表（仅 `presets`，由 `backend/presets/*.json` 重建，不进 git）。
 
 ## 2. 总体分层
 
@@ -37,7 +37,7 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
                             │
 ┌───────────────────────────▼──────────────────────────────────┐
 │ Renderers / Integrations                                    │
-│ Text │ JSON │ future Markdown/HTML/SARIF │ CI                 │
+│ Text │ JSON │ Markdown │ HTML │ SARIF │ CI          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -109,7 +109,15 @@ V2 使用“**领域化产品结构 + 模块化单体技术内核**”。需要�
 
 位置：`backend/src/soinsight/renderers/`
 
-把 `ApplicationResponse` 转换为 Text/JSON 等格式；不得重新执行分析。
+把 `ApplicationResponse` 转换为 Text/JSON/Markdown/HTML/SARIF 格式；不得重新执行分析。
+
+### Web 控制台与本地存储（附加层）
+
+位置：`backend/src/soinsight/web/console.py`（`backend/server.py` 为薄包装）、`frontend/`（React 源码与构建产物）。
+
+只监听回环地址的 stdlib HTTP 服务：前端通过 `/api/analyze` 将目标（上传文件 / 服务器路径 / `backend/in/` 样本）交给服务，服务以子进程调用 `python -m soinsight <capability> <target> --format json` 并回传结构化结果；`/api/jobs` 提供异步任务与日志轮询，`/api/cancel` 终止子进程。控制台不实现分析逻辑，只是 CLI 的本地包装。
+
+本地存储：项目 / 任务 / 运行实例 → `backend/.soinsight/state.json` + `.soinsight/results/run-<id>.json`；分析脚本 → `backend/presets/*.json`（真相源，受 git 管理），读取时同步进本地 `web.db` 的 `presets` 镜像表。详细功能见 [功能实现状态清单](feature-status.md) §5。
 
 ## 4. 调用链
 
@@ -181,7 +189,7 @@ AnalyzerMetadata(
 )
 ```
 
-`basic.dwarf` 依赖 `basic.elf`；`security.dangerous-api` 依赖 `basic.symbols`。`basic.disasm`/`basic.callgraph` 尚未实现，不进入当前依赖链。
+`basic.dwarf` 依赖 `basic.elf`；`security.dangerous-api` 依赖 `basic.symbols`；`basic.cfg`/`basic.callgraph`/`basic.dataflow` 依赖 `basic.disasm`；`advanced.obfuscation` 软依赖 `basic.cfg`；`security.vulnerability` 软依赖 `basic.dataflow`（污点）。全部 36 项已注册 Analyzer 的依赖关系见 [分析器参考手册](analyzers-reference.md)。
 
 Planner 负责：
 
@@ -221,12 +229,12 @@ Scheduler 产生 `success`、`failed`、`skipped`、`timeout`、`cancelled`、`c
 | 扩展点 | 用途 | 当前状态 |
 |---|---|---|
 | Module Catalog | 产品模块与能力发现 | 已实现六大模块 |
-| Analyzer | 提取/转换事实 | SDK 可用；11 个内置 Analyzer（file/elf/symbols/dwarf/types/cpp/strings/hardening/dangerous-api/vulnerability/risk） |
-| Rule | 从事实形成 Finding | SDK 和 Runtime 可用 |
+| Analyzer | 提取/转换事实 | SDK 可用；已注册 36 个内置 Analyzer（basic 13 / advanced 8 / security 5 / dynamic 5 / automation 5，明细见 [功能实现状态清单](feature-status.md)） |
+| Rule | 从事实形成 Finding | SDK 和 Runtime 可用；内置三条安全规则（`security.sensitive-string` / `security.hardcoded-url` / `security.encoded-payload`） |
 | Profile | 组合能力 | Registry 可用，内置 `quick`/`security` |
 | Renderer | 输出格式 | Text/JSON/Markdown/HTML/SARIF 已实现 |
 | Scheduler | 任务执行 | DAG stage 并发、看门狗、取消与进度可用 |
-| Artifact Store | 中间结果缓存 | 文件实现存在，未接 Runtime |
+| Artifact Store | 报告/种子归档与中间产物 | `FileArtifactStore`（`infrastructure/storage/`）；已用于 `automation.report`/`automation.seed` 的归档选项，运行缓存另有 `core/runtime/cache.py` |
 | Plugin Loader | 外部扩展发现 | entry point 组 `soinsight.analyzers` 自动发现 |
 | Provider Adapter | AI/动态/反编译等外部能力 | 待设计 |
 
@@ -252,11 +260,10 @@ core 不依赖 cli/modules/具体 analyzer
 ## 10. 当前差距
 
 1. 为能力目录接入更多真实 Analyzer 和跨域依赖（当前 36/46 项能力已接入，剩余为 AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）；
-2. 支持多目标、目录批量与结果集等复杂输入模型（`scan` 已接受多路径与 `--include`/`--exclude`，逐目标执行并聚合退出码；结果集模型仍缺）；
+2. 结果集模型仍缺（多目标与目录批量已完成：`scan` 多路径 + `--include`/`--exclude`，逐目标执行并聚合退出码）；
 3. 内置 deep/ci Profile（`quick`/`security` 已实现）；
-4. Artifact Store 接入 Runtime；
-5. Scheduler 资源预算（stage 并发、看门狗与取消已实现；跨阶段总预算仍缺）；
-6. 外部插件 API 兼容策略；
-7. JSON Schema、Golden 回归；
-8. 动态分析的**真实采集器**（授权门、沙箱探测、计划/执行分离、采集器计划与 `dlopen` harness 模板已落地；ptrace/frida/eBPF 采集与事件流未接）与 AI Provider 治理；
-9. V1 Compatibility Adapter。
+4. 跨阶段资源预算（stage 并发、看门狗与取消已实现）；
+5. 外部插件 API 兼容策略；
+6. JSON Schema、Golden 回归；
+7. 动态分析的**真实采集器**（授权门、沙箱探测、计划/执行分离、采集器计划与 `dlopen` harness 模板已落地；ptrace/frida/eBPF 采集与事件流未接）与 AI Provider 治理；
+8. V1 Compatibility Adapter。

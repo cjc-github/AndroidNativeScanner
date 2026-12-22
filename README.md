@@ -18,9 +18,9 @@ V2 的产品结构以六个一级能力域组织，而不是按内部技术组�
 
 Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六大模块共享的内部实现机制，不是产品一级模块。
 
-> 里程碑快照（2026-10-29）：六大模块目录、40 项原始能力、2 项自动化增强能力以及为动态链接与交叉引用新增的 3 项能力（`basic.dynamic`、`basic.xref`、`security.dynamic-loading`）的命令外壳已经建立，advanced 八项能力已全部落地；当时 `basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading` Analyzer（外加三条内置安全规则）已实现，其余 Analyzer 当时尚未迁移。
+> 里程碑快照（2026-10-29）：六大模块目录、40 项原始能力、2 项自动化增强能力以及为动态链接、交叉引用、动态加载风险与种子生成新增的 4 项能力（`basic.dynamic`、`basic.xref`、`security.dynamic-loading`、`automation.seed`）的命令外壳已经建立，advanced 八项能力已全部落地；当时 `basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading` Analyzer（外加三条内置安全规则）已实现，其余 Analyzer 当时尚未迁移。
 >
-> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-11-09，已实现 36/46）。**
+> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-12-22，已实现 36/46）。**
 
 ## 文档导航
 
@@ -156,12 +156,15 @@ npm run build        # 类型检查 + 构建，产物写到 ../backend/src/soins
 npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 ```
 
+- 控制台六个视图：总览（指标卡 / 近 14 天趋势 / 风险分布 / 最近失败 / 项目最近扫描 / 最近任务）、项目管理（搜索 / 排序 / 分页 + 行尾菜单编辑与删除）、任务管理、分析脚本（受 git 管理的预置脚本）、分析结果、设置（界面风格 / 当前偏好 / 运行环境 / 分析能力）；
+- 分析结果页：按 Analyzer 分 Tab（支持搜索与全部展开 / 折叠）、任务概览可「重新运行」与「导出 Markdown / HTML」、目标路径与 SHA-256 一键复制；
+- 界面风格：8 套色板（暗黑/明亮指挥中心、清爽/暗黑 SaaS、极简/浅色开发者终端、霓虹薄荷/浅色霓虹薄荷），快捷键 1–8 切换，选择存 localStorage，主控制台与深度分析台共用；
 - 支持拖拽上传、服务器绝对路径、`backend/in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
 - 分析能力支持任意多选（依赖自动补齐），也可切到「全量分析」跑全部已实现 Analyzer；
 - 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
 - 结果 JSON 由服务端存到 `backend/reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
 - 数据存储：分析脚本（预置）存 `backend/presets/*.json`（受 git 管理、随仓库分发），读取时自动同步进本地 `backend/.soinsight/web.db` 的 `presets` 表（镜像，已 gitignore）；项目 / 任务 / 运行实例存本地 `backend/.soinsight/state.json`（结果载荷另存 `.soinsight/results/`），不进数据库也不随仓库分发。旧版数据用 `backend/scripts/migrate_storage.py` 一次性迁移；
-- `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要；
+- `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要，入口在「设置 → 运行环境」；
 - `soinsight web` 与 `backend/server.py` 是同一个控制台的两个入口，功能完全一致。
 - 接口文档：启动后访问 `http://127.0.0.1:8791/api/docs`（OpenAPI 3.0 JSON 见 `/api/openapi.json`）。
 
@@ -210,6 +213,7 @@ AndroidNativeScanner/
 │   ├── requirements.txt / pip-mirrors.toml
 │   └── setup.cfg / pyproject.toml / setup.py / MANIFEST.in
 ├── frontend/                   # 主控制台前端源码（Vite + React + TypeScript）
+│   └── public/theme.css        # 8 套界面风格色板单一来源（控制台与 so-scan 共用）
 ├── docs/                       # 使用与开发文档
 │   ├── design/                 # V2 主设计、V3 占位、V1 历史规划与 previews/
 │   └── archive/                # 历史详细文档
@@ -219,7 +223,7 @@ AndroidNativeScanner/
 
 ## SO 分析能力现状（实现 / 未实现）
 
-> 快照日期：2026-11-09。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
+> 快照日期：2026-12-22。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
 > `analyzers/builtin.py` 逐项核对：六大模块共 **46 项能力**，**36 项已接入真实 Analyzer（✅）**，
 > **10 项只有目录/命令外壳（保持未勾选）**。调用未实现能力返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 > 逐项细节见 [项目状态与路线图](docs/project-status.md)、[功能实现状态清单](docs/feature-status.md)
@@ -326,7 +330,8 @@ AndroidNativeScanner/
 - [ ] 机器可校验的报告 JSON Schema
 - [ ] 外部插件兼容协议
 - [ ] 跨阶段并行资源预算
-- [ ] License、CI、V1/V2 Golden 回归
+- [x] CI（`.github/workflows/tests.yml`：pyflakes + 完整测试套件）
+- [ ] License、V1/V2 Golden 回归
 
 ### 污点函数库（source / sink）
 
@@ -384,7 +389,7 @@ PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available ba
 > 代码指纹覆盖包内所有 `.py`，因此正常改代码会自动失效；但同一进程内指纹只算一次，
 > 手工连续验证时容易读到旧条目。用 `soinsight cache prune` 清理旧版本条目。
 
-### 本轮实现的核实结论（2026-11-09）
+### 能力清单核实结论（2026-11-09 逐项核实；2026-12-22 复核计数仍为 36/46）
 
 清单不是按代码写的，而是逐项在**真实样本**（`backend/in/libtest_demo.so`，随仓库提供）上跑出来的。需要更多跨架构样本时，运行 `python3 backend/scripts/fetch_samples.py`（Windows 用 `py -3 backend/scripts/fetch_samples.py`）下载并校验，或自行放一个真实 `.so` 到 `backend/in/`。详见 [快速使用 · 获取验证样本](docs/quickstart.md)：
 

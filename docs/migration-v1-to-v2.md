@@ -133,4 +133,4 @@ basic.disasm → basic.cfg/basic.callgraph/basic.dataflow
 | `security.sensitive-string` / `security.hardcoded-url` / `security.encoded-payload` | 已满足 | V1 URL/Secret/Base64 关键词逻辑按"事实 + Rule"拆分迁移；指纹去重；缺失字符串事实时静默跳过 |
 | `security.risk` | 已满足 | 聚合 hardening/dangerous-api 发现项与字符串指标，V1 权重口径，指纹去重计分分档 |
 
-尚未迁移的能力（URL 之外的 V1 规则如 JNI 命名建议、目录批量扫描、文本报告编排等）以上述 10 项作为验收清单，迁移完成时在表中补行。
+尚未迁移的能力：V1 的 JNI 命名建议类规则（JNI 导出统计已由 `basic.symbols` 提供，规则形态仍在设计）。目录批量扫描（`scan` 多路径 + `--include`/`--exclude`）、文本/多格式报告编排（`automation.report`）与其余能力已于其后补齐，完整清单见 [功能实现状态清单](feature-status.md)（2026-12-22 复核：36/46 项已实现）。
