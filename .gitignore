@@ -196,6 +196,19 @@ $RECYCLE.BIN/
 
 # SOInsight local state
 .soinsight/
+
+# 本地数据库（一律不进仓库）：控制台镜像 web.db、任意位置的 SQLite 及其日志文件。
+# 预置分析脚本的真相源是 backend/presets/*.json（要提交的）；数据库只是派生缓存。
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+
 # 开发期临时脚本下载/解压的基准语料（脚本已移除，规则保留以防复发）
 tmp_wheels/
 tmp_sos/
@@ -208,6 +221,7 @@ out/
 # Claude Code / WorkBuddy 本地运行时
 .claude/
 .workbuddy/
+.loomy-skill-learned-*/
 
 # Frontend dependencies (Vite/React build is committed)
 frontend/node_modules/
