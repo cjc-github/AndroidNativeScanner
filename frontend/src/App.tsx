@@ -132,15 +132,21 @@ function Layout() {
 
   const navView = s.view === "project" ? "config" : s.view;
   const healthText = s.health
-    ? "服务正常 · Python " + s.health.python + " · 超时上限 " + (s.health.analysis_timeout_seconds || 180) + " s"
+    ? "服务正常"
     : !s.healthChecked || s.healthChecking
     ? "正在连接本地服务…"
     : "未连接";
-  const versionText = s.health
-    ? "v" + s.health.version + " · " + (s.health.registered_analyzers || []).length + " Analyzer"
-    : s.healthChecked
-    ? "离线模式"
-    : "加载中…";
+  const healthTitle = s.health
+    ? "版本 v" +
+      s.health.version +
+      " · " +
+      (s.health.registered_analyzers || []).length +
+      " 个 Analyzer · Python " +
+      s.health.python +
+      " · 超时上限 " +
+      (s.health.analysis_timeout_seconds || 180) +
+      " s（详情见「设置 → 运行环境」）"
+    : undefined;
 
   const navItems = [
     { key: "overview", label: "总览" },
@@ -180,13 +186,7 @@ function Layout() {
           SOInsight <span className="sub">Web 控制台 · ELF 静态分析</span>
         </div>
         <span className="topbar-spacer" />
-        <a href="/so-scan.html" className="topbar-link">
-          深度分析台 →
-        </a>
-        <span className="badge" id="version-badge">
-          {versionText}
-        </span>
-        <div className="health">
+        <div className="health" title={healthTitle}>
           <span className={"dot" + (s.health ? " ok" : s.healthChecked ? " bad" : "")} />
           <span>{healthText}</span>
         </div>
@@ -202,6 +202,7 @@ function Layout() {
                 className={"nav-item" + (navView === item.key ? " active" : "")}
                 data-view={item.key}
                 type="button"
+                aria-current={navView === item.key ? "page" : undefined}
                 disabled={item.key === "results" && !s.response}
                 onClick={() => go(item.key)}
               >
@@ -210,9 +211,19 @@ function Layout() {
                 </span>
                 <span className="nav-text">{item.label}</span>
                 {item.key === "history" && s.tasks.length > 0 && (
-                  <span className="nav-badge">{s.tasks.length}</span>
+                  <span
+                    className="nav-badge"
+                    title={"共 " + s.tasks.length + " 个任务"}
+                    aria-label={"共 " + s.tasks.length + " 个任务"}
+                  >
+                    {s.tasks.length}
+                  </span>
                 )}
-                {item.key === "results" && s.response && <span className="nav-badge">1</span>}
+                {item.key === "results" && s.response && (
+                  <span className="nav-badge" title="当前正在查看的分析结果" aria-label="当前有分析结果">
+                    1
+                  </span>
+                )}
               </button>
             ))}
           <div className="nav-sep" />
@@ -220,6 +231,7 @@ function Layout() {
             className={"nav-item" + (navView === "settings" ? " active" : "")}
             data-view="settings"
             type="button"
+            aria-current={navView === "settings" ? "page" : undefined}
             onClick={() => go("settings")}
           >
             <span className="nav-ico" aria-hidden="true">

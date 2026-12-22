@@ -233,6 +233,11 @@ export function SettingsView() {
                 ]}
               />
             )}
+            <div className="row" style={{ marginTop: 12 }}>
+              <a className="btn-link" href="/so-scan.html">
+                打开深度分析台 →
+              </a>
+            </div>
           </div>
         )}
 

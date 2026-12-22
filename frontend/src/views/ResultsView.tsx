@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConsole } from "../state";
-import { KV, Pager, type KVRow } from "../components/common";
+import { CopyButton, KV, Pager, type KVRow } from "../components/common";
 import {
   CAP_GROUPS,
   CAP_META,
@@ -27,6 +27,7 @@ import {
   statusClass,
   triggerDownload,
 } from "../shared/format";
+import { buildHtmlReport, buildMarkdown, reportBaseName } from "../shared/report";
 import type {
   AnalyzeResponse,
   AnalyzerResult,
@@ -111,6 +112,22 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
     ["SHA-256", target.sha256 || "—", "mono"],
   ];
   const cur = s.currentRun;
+
+  const exportReport = (kind: "md" | "html") => {
+    if (!s.response) return;
+    const base = reportBaseName(s.response) + ".report." + kind;
+    if (kind === "md") {
+      triggerDownload(
+        new Blob([buildMarkdown(s.response)], { type: "text/markdown;charset=utf-8" }),
+        base
+      );
+    } else {
+      triggerDownload(
+        new Blob([buildHtmlReport(s.response)], { type: "text/html;charset=utf-8" }),
+        base
+      );
+    }
+  };
   if (cur) {
     const capList = cur.capabilities || [];
     const modeText =
@@ -133,6 +150,35 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
         <div className="ss-head">
           <h2>任务概览</h2>
           <span className="ss-sub">本次任务的基本信息与被测目标。</span>
+          <span className="ss-actions">
+            {cur && (
+              <button
+                type="button"
+                className="small"
+                disabled={s.taskRunBusy}
+                title="按同一配置再跑一次，生成新的运行实例"
+                onClick={() => void s.runTaskById(Number(cur.task_id))}
+              >
+                ↻ 重新运行
+              </button>
+            )}
+            <button
+              type="button"
+              className="small"
+              title="导出 Markdown 报告文件"
+              onClick={() => exportReport("md")}
+            >
+              导出 Markdown
+            </button>
+            <button
+              type="button"
+              className="small"
+              title="导出可离线打开的 HTML 报告文件"
+              onClick={() => exportReport("html")}
+            >
+              导出 HTML
+            </button>
+          </span>
         </div>
         <div className="kv" id="summary-task-kv">
           {rows.map((r) => (
@@ -160,6 +206,16 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
                     >
                       {cmdCopied ? <CheckIcon /> : <CopyIcon />}
                     </button>
+                  </span>
+                ) : r[0] === "SHA-256" && target.sha256 ? (
+                  <span className="cmd-copy-wrap">
+                    <span className="cmd-text">{r[1]}</span>
+                    <CopyButton text={String(target.sha256)} label="复制 SHA-256" />
+                  </span>
+                ) : r[0] === "被测目标" && target.path ? (
+                  <span className="cmd-copy-wrap">
+                    <span className="cmd-text">{r[1]}</span>
+                    <CopyButton text={String(target.path)} label="复制目标路径" />
                   </span>
                 ) : (
                   r[1]
@@ -1236,11 +1292,25 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
       ? scan.resolved_analyzers
       : Object.keys(results);
   const ids = order.filter((id) => results[id]);
-  const groups = resultGroupsFor(ids);
   const activeTab = s.activeTab === "summary" || s.activeTab === "raw" || ids.indexOf(s.activeTab) >= 0
     ? s.activeTab
     : "summary";
   const tabOrder = ["summary", ...ids, "raw"];
+  const [tabQuery, setTabQuery] = useState("");
+  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
+  const q = tabQuery.trim().toLowerCase();
+  const visibleIds = q
+    ? ids.filter((id) => (capabilityName(id, s.catalogMeta) + " " + id).toLowerCase().indexOf(q) >= 0)
+    : ids;
+  const visibleGroups = resultGroupsFor(visibleIds);
+  const groupIsOpen = (g: { key: string; open: boolean }) =>
+    q ? true : g.key in groupOpen ? !!groupOpen[g.key] : !!g.open;
+  const allOpen = visibleGroups.every((g) => groupIsOpen(g));
+  const setAllOpen = (open: boolean) => {
+    const next: Record<string, boolean> = {};
+    visibleGroups.forEach((g) => (next[g.key] = open));
+    setGroupOpen(next);
+  };
   const tabsRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   const panelsRef = useRef<HTMLDivElement>(null);
@@ -1316,6 +1386,25 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
       <div id="result-body">
         <div className="result-layout" ref={layoutRef}>
           <div className="tabs-wrap">
+            <div className="tabs-toolbar">
+              <input
+                className="search-input tab-search"
+                aria-label="搜索分析器"
+                placeholder="搜索分析器名称 / ID…"
+                spellCheck={false}
+                value={tabQuery}
+                onChange={(e) => setTabQuery(e.target.value)}
+              />
+              {visibleGroups.length > 1 && (
+                <button
+                  type="button"
+                  className="small"
+                  onClick={() => setAllOpen(!allOpen)}
+                >
+                  {allOpen ? "全部折叠" : "全部展开"}
+                </button>
+              )}
+            </div>
             <div
               className="tabs"
               id="result-tabs"
@@ -1343,10 +1432,22 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
               >
                 <span className="label">概览</span>
               </button>
-              {groups.map((group) => {
-                const items = ids.filter((id) => groupOf(id) === group.key);
+              {visibleGroups.map((group) => {
+                const items = visibleIds.filter((id) => groupOf(id) === group.key);
                 return (
-                  <details className="result-group" key={group.key} open={group.open}>
+                  <details
+                    className="result-group"
+                    key={group.key}
+                    open={groupIsOpen(group)}
+                    onToggle={(e) => {
+                      const el = e.currentTarget;
+                      setGroupOpen((prev) => {
+                        const cur = group.key in prev ? !!prev[group.key] : !!group.open;
+                        if (cur === el.open) return prev;
+                        return { ...prev, [group.key]: el.open };
+                      });
+                    }}
+                  >
                     <summary>
                       <span className="rgg-name">{group.name}</span>
                       <span className="rgg-count">{items.length}</span>
@@ -1377,6 +1478,9 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
                   </details>
                 );
               })}
+              {q && !visibleIds.length ? (
+                <div className="tab-no-hit">没有匹配「{tabQuery}」的分析器</div>
+              ) : null}
               <button
                 type="button"
                 className={"tab" + (activeTab === "raw" ? " active" : "")}
