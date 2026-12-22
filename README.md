@@ -160,6 +160,7 @@ npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 - 分析能力支持任意多选（依赖自动补齐），也可切到「全量分析」跑全部已实现 Analyzer；
 - 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
 - 结果 JSON 由服务端存到 `backend/reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
+- 数据存储：分析脚本（预置）存 `backend/presets/*.json`（受 git 管理、随仓库分发），读取时自动同步进本地 `backend/.soinsight/web.db` 的 `presets` 表（镜像，已 gitignore）；项目 / 任务 / 运行实例存本地 `backend/.soinsight/state.json`（结果载荷另存 `.soinsight/results/`），不进数据库也不随仓库分发。旧版数据用 `backend/scripts/migrate_storage.py` 一次性迁移；
 - `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要；
 - `soinsight web` 与 `backend/server.py` 是同一个控制台的两个入口，功能完全一致。
 - 接口文档：启动后访问 `http://127.0.0.1:8791/api/docs`（OpenAPI 3.0 JSON 见 `/api/openapi.json`）。
@@ -175,7 +176,8 @@ AndroidNativeScanner/
 │   ├── server.py               # 本地 Web 服务薄包装
 │   ├── main.py                 # V1 入口
 │   ├── .venv/                  # 本地虚拟环境（运行后生成并已忽略）
-│   ├── .soinsight/             # 本地数据库、预置脚本与缓存（运行后生成并已忽略）
+│   ├── .soinsight/             # 本地状态 state.json、结果载荷与 web.db 镜像（运行后生成并已忽略）
+│   ├── presets/                # 分析脚本 *.json（受 git 管理，读取时同步进 web.db）
 │   ├── src/                    # Python 源码
 │   │   ├── analyzer/           # V1 具体分析器
 │   │   ├── cli.py              # V1 CLI
@@ -201,7 +203,7 @@ AndroidNativeScanner/
 │   │           └── seed_gen.py
 │   ├── tests/                  # 单元与集成测试
 │   ├── configs/                # quick-security.yaml、taint-functions.yaml
-│   ├── scripts/                # build_cli.sh、fetch_samples.py
+│   ├── scripts/                # build_cli.sh、fetch_samples.py、migrate_storage.py
 │   ├── logs/                   # 后端启动日志（start.log，运行后生成并已忽略）
 │   ├── reports/                # 分析结果 JSON（运行后生成并已忽略）
 │   ├── in/                     # 验证样本（libtest_demo.so）

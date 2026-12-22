@@ -3,9 +3,11 @@
 所有项目级启动与运维脚本统一放在 `scripts/` 下；后端专用脚本位于
 `backend/scripts/`。脚本固定优先使用后端目录下的本地 `backend/.venv` Python，
 不修改系统 Python 环境，也不向系统或用户级 site-packages 安装依赖。日志与运行时
-数据按模块归档：后端启动日志写入 `backend/logs/start.log`，本地数据库/预置脚本/
-缓存写入 `backend/.soinsight/`，分析报告写入 `backend/reports/`；前端日志（如后续
-产生）写入 `frontend/logs/`。以上目录均已被 `.gitignore` 忽略。
+数据按模块归档：后端启动日志写入 `backend/logs/start.log`，本地状态/镜像数据库/
+结果载荷（`.soinsight/`）与分析报告（`backend/reports/`）、分析脚本目录
+（`backend/presets/`）各自分开放；`.soinsight/` 与 `reports/` 已被 `.gitignore`
+忽略，`backend/presets/` 则受 git 管理、随仓库分发。前端日志（如后续
+产生）写入 `frontend/logs/`。
 
 ## 启动
 
@@ -20,6 +22,7 @@
 | --- | --- |
 | `backend/scripts/build_cli.sh` | 从 `backend/` 构建 `soinsight` CLI wheel；默认优先使用 `backend/.venv/bin/python`，可用 `PYTHON_BIN` 覆盖 |
 | `backend/scripts/fetch_samples.py` | 下载并校验 `backend/in/` 验证样本 |
+| `backend/scripts/migrate_storage.py` | 一次性迁移：把旧版 `web.db` 的项目/任务/实例迁到 `.soinsight/state.json`，旧 `.soinsight/presets/` 迁到 `backend/presets/`（支持 `--dry-run` / `--force`） |
 
 启动命令示例：
 
