@@ -28,6 +28,7 @@ import type {
   ViewName,
 } from "./shared/types";
 import type { CapPreset } from "./components/CapabilityTree";
+import { isStyleName } from "./shared/styles";
 
 export interface EditTarget {
   kind: "project" | "task";
@@ -334,7 +335,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
   const [styleName, setStyleNameState] = useState(() => {
     const saved = document.documentElement.dataset.style;
-    return saved && ["a", "b", "c", "d", "e", "f", "g", "h"].indexOf(saved) >= 0 ? saved : "b";
+    return isStyleName(saved) ? saved : "b";
   });
 
   const [ovProjectsRange, setOvProjectsRange] = useState("7");
@@ -645,7 +646,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }, [capPresets]);
 
   const setStyleName = useCallback((style: string) => {
-    const next = ["a", "b", "c", "d", "e", "f", "g", "h"].indexOf(style) >= 0 ? style : "b";
+    const next = isStyleName(style) ? style : "b";
     document.documentElement.dataset.style = next;
     try {
       window.localStorage.setItem("soinsight-console-style", next);

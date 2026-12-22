@@ -10,6 +10,7 @@ import { SettingsView } from "./views/SettingsView";
 import { ProjectModal, EditModal, ConfirmModal } from "./components/BasicModals";
 import { TaskWizardModal } from "./components/TaskWizardModal";
 import { PresetModal } from "./components/PresetModal";
+import { STYLE_ORDER, isStyleName } from "./shared/styles";
 
 const NavIcon = ({ name }: { name: string }) => {
   if (name === "overview") {
@@ -120,9 +121,8 @@ function Layout() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if ((e.target as HTMLElement | null)?.isContentEditable) return;
-      const order = ["a", "b", "c", "d", "e", "f", "g", "h"];
       const idx = ["1", "2", "3", "4", "5", "6", "7", "8"].indexOf(e.key);
-      if (idx >= 0) s.setStyleName(order[idx]);
+      if (idx >= 0) s.setStyleName(STYLE_ORDER[idx]);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

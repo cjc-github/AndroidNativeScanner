@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useConsole } from "../state";
 import { ChevronSvg, KV } from "../components/common";
 import { CAP_META } from "../shared/meta";
+import { STYLE_LABELS, STYLE_ORDER } from "../shared/styles";
 import type { CatalogModule } from "../shared/types";
 
 function CapabilityMap({ modules }: { modules: CatalogModule[] }) {
@@ -165,17 +166,14 @@ export function SettingsView() {
               value={s.styleName}
               onChange={(e) => s.setStyleName(e.target.value)}
             >
-              <option value="a">暗黑指挥中心</option>
-              <option value="b">清爽 SaaS 浅色</option>
-              <option value="c">极简开发者终端</option>
-              <option value="d">霓虹薄荷</option>
-              <option value="e">明亮指挥中心（A 反色）</option>
-              <option value="f">暗黑 SaaS（B 反色）</option>
-              <option value="g">浅色开发者终端（C 反色）</option>
-              <option value="h">浅色霓虹薄荷（D 反色）</option>
+              {STYLE_ORDER.map((name) => (
+                <option key={name} value={name}>
+                  {STYLE_LABELS[name]}
+                </option>
+              ))}
             </select>
             <p className="hint" style={{ marginTop: 8 }}>
-              默认使用第二项「清爽 SaaS 浅色」，快捷键 1-8 可快速切换。选择保存在本机浏览器，刷新与下次进入仍生效。
+              默认风格为「清爽 SaaS」（第 3 项，快捷键 3）；同款深浅成对排列，快捷键 1-8 可快速切换。选择保存在本机浏览器，刷新与下次进入仍生效。
             </p>
           </div>
         )}

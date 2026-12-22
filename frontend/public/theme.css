@@ -146,9 +146,9 @@ html[data-style="d"] {
   --radius: 12px;
 }
 
-/* ---- 反差色风格：每个原风格对应一套明暗相反的色板 ---- */
+/* ---- 同款深浅色：与上面四套一一对应，只是明暗相反 ---- */
 html[data-style="e"] {
-  /* E · 明亮指挥中心（A 暗黑指挥中心的反差浅色版） */
+  /* E · 明亮指挥中心（A 暗黑指挥中心的浅色版） */
   --bg: #eef3fa;
   --surface: #ffffff;
   --surface-2: #f4f8fd;
@@ -178,7 +178,7 @@ html[data-style="e"] {
   --topbar-h: 47px;
 }
 html[data-style="f"] {
-  /* F · 暗黑 SaaS（B 清爽 SaaS 浅色的反差深色版） */
+  /* F · 暗黑 SaaS（B 清爽 SaaS 的深色版） */
   --bg: #0b1020;
   --surface: #121a2b;
   --surface-2: #182238;
@@ -208,7 +208,7 @@ html[data-style="f"] {
   --topbar-h: 47px;
 }
 html[data-style="g"] {
-  /* G · 浅色开发者终端（C 极简开发者终端的反差浅色版） */
+  /* G · 浅色开发者终端（C 极简开发者终端的浅色版） */
   --bg: #f6f8fa;
   --surface: #ffffff;
   --surface-2: #f0f3f6;
@@ -238,7 +238,7 @@ html[data-style="g"] {
   --topbar-h: 46px;
 }
 html[data-style="h"] {
-  /* H · 浅色霓虹薄荷（D 霓虹暗黑的反差浅色版） */
+  /* H · 浅色霓虹薄荷（D 霓虹薄荷的浅色版） */
   --bg: #eefbf7;
   --surface: #ffffff;
   --surface-2: #e6f7f1;
