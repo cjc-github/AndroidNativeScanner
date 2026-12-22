@@ -91,6 +91,7 @@ interface LatestState {
   response: AnalyzeResponse | null;
   selectedPresetId: string;
   taskRunBusy: boolean;
+  currentRun: Run | null;
 }
 
 interface ConsoleStore {
@@ -102,6 +103,10 @@ interface ConsoleStore {
   projects: Project[];
   projectsLoaded: boolean;
   tasks: Task[];
+  tasksLoaded: boolean;
+  presetsLoaded: boolean;
+  pageSize: number;
+  setPageSize: (size: number) => void;
   overview: Overview | null;
   catalogModules: CatalogModule[];
   catalogMeta: Record<string, CatalogMeta>;
@@ -222,6 +227,7 @@ interface ConsoleStore {
   runAnalysis: () => Promise<void>;
   cancelRun: () => Promise<void>;
   runTaskNow: (task: Task) => Promise<void>;
+  runTaskById: (taskId: number) => Promise<void>;
   requestDeleteRun: (run: Run) => void;
   setActiveTab: (tab: string) => void;
 
@@ -240,6 +246,7 @@ interface ConsoleStore {
 const ConsoleContext = createContext<ConsoleStore | null>(null);
 
 const PREFS_KEY = "soinsight.console.prefs.v1";
+const PAGE_SIZE_KEY = "soinsight.console.pageSize";
 const HEALTH_POLL_MS = 15000;
 
 function loadPrefs(): Record<string, unknown> | null {
@@ -266,6 +273,17 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [presetsLoaded, setPresetsLoaded] = useState(false);
+  const [pageSize, setPageSizeState] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
+      if (saved === 10 || saved === 20 || saved === 50) return saved;
+    } catch {
+      /* 忽略 localStorage 不可用 */
+    }
+    return 10;
+  });
   const [overview, setOverview] = useState<Overview | null>(null);
   const [catalogModules, setCatalogModules] = useState<CatalogModule[]>([]);
   const [catalogMeta, setCatalogMeta] = useState<Record<string, CatalogMeta>>({});
@@ -364,6 +382,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     response,
     selectedPresetId,
     taskRunBusy,
+    currentRun,
   };
 
   const healthRef = useRef<Health | null>(null);
@@ -464,6 +483,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     } catch {
       setPresets([]);
       setSelectedPresetIdState("");
+    } finally {
+      setPresetsLoaded(true);
     }
   }, []);
 
@@ -498,6 +519,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       /* keep previous list */
+    } finally {
+      setTasksLoaded(true);
     }
   }, [loadOverview]);
 
@@ -630,6 +653,22 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     setStyleNameState(next);
+  }, []);
+
+  const setPageSize = useCallback((size: number) => {
+    const next = size === 10 || size === 20 || size === 50 ? size : 10;
+    try {
+      window.localStorage.setItem(PAGE_SIZE_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
+    setPageSizeState(next);
+    setProjectPage(1);
+    setTaskPage(1);
+    setHistoryPage(1);
+    setTaskRunPage(1);
+    setOvProjectsPage(1);
+    setOvRecentPage(1);
   }, []);
 
   /* ---------- health polling ---------- */
@@ -1445,6 +1484,23 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     [loadProjects, openTaskDetail, showError, showNotice, showSuccess]
   );
 
+  /** 按任务 id 重跑（结果页「重新运行」用）：先取任务详情，再用同一配置跑一次。 */
+  const runTaskById = useCallback(
+    async (taskId: number) => {
+      try {
+        const data = await apiFetch("/api/tasks/" + taskId, { cache: "no-store" }).then(
+          readJson<{ task?: Task; error?: string }>
+        );
+        const task = data && data.task;
+        if (!task) throw new Error((data && data.error) || "任务不存在");
+        await runTaskNow(task);
+      } catch (err) {
+        showError(err && (err as Error).message ? (err as Error).message : String(err));
+      }
+    },
+    [runTaskNow, showError]
+  );
+
   const requestDeleteRun = useCallback(
     (run: Run) => {
       openConfirm("删除实例", "确定删除这个运行实例吗？实例的结果将一并删除。", () => {
@@ -1509,6 +1565,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     projects,
     projectsLoaded,
     tasks,
+    tasksLoaded,
+    presetsLoaded,
+    pageSize,
+    setPageSize,
     overview,
     catalogModules,
     catalogMeta,
@@ -1617,6 +1677,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     runAnalysis,
     cancelRun,
     runTaskNow,
+    runTaskById,
     requestDeleteRun,
     setActiveTab,
     openConfirm,

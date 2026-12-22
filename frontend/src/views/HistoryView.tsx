@@ -1,22 +1,96 @@
+import { useState } from "react";
 import { useConsole } from "../state";
-import { Pager, StatusIconText } from "../components/common";
-import { clampPage, fmtEpoch } from "../shared/format";
+import { EmptyVal, Pager, SortTh, StatusIconText } from "../components/common";
+import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { sortRows, type SortState } from "../shared/list";
+import type { Task } from "../shared/types";
 
-const PAGE_SIZE = 10;
+const STATUS_FILTERS: [string, string][] = [
+  ["all", "全部状态"],
+  ["success", "成功"],
+  ["failed", "失败"],
+  ["running", "运行中"],
+];
+
+function statusBucket(task: Task): string {
+  const st = task.status || "";
+  if (st === "success") return "success";
+  if (st === "running") return "running";
+  return "failed";
+}
 
 export function HistoryView() {
   const s = useConsole();
-  const page = clampPage(s.historyPage, s.tasks.length, PAGE_SIZE);
-  const rows = s.tasks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [sort, setSort] = useState<SortState | null>(null);
+
+  const q = query.trim().toLowerCase();
+  const filtered = s.tasks.filter((t) => {
+    if (status !== "all" && statusBucket(t) !== status) return false;
+    if (!q) return true;
+    return (
+      (t.name || "").toLowerCase().indexOf(q) >= 0 ||
+      (t.target_name || "").toLowerCase().indexOf(q) >= 0 ||
+      (t.project_name || "").toLowerCase().indexOf(q) >= 0 ||
+      (t.description || "").toLowerCase().indexOf(q) >= 0
+    );
+  });
+  const sorted = sortRows(filtered, sort, {
+    name: (t) => t.name,
+    project: (t) => t.project_name || "",
+    created: (t) => Number(t.created_at) || 0,
+    runs: (t) => Number(t.run_count) || 0,
+    status: (t) => statusBucket(t),
+  });
+  const page = clampPage(s.historyPage, sorted.length, s.pageSize);
+  const rows = sorted.slice((page - 1) * s.pageSize, page * s.pageSize);
 
   return (
     <section className="view active" data-view="history">
       <div className="panel">
-        <h2>任务管理</h2>
-        <p className="hint" style={{ marginTop: 0 }}>
-          任务与完整分析结果已保存在本地状态文件中，刷新页面后仍然保留。
-        </p>
-        {!s.tasks.length ? (
+        <div className="list-head">
+          <div className="lh-main">
+            <h2>任务管理</h2>
+            <div className="lh-sub">
+              任务与完整分析结果已保存在本地状态文件中，刷新页面后仍然保留。
+            </div>
+          </div>
+          <div className="lh-actions">
+            <input
+              id="task-search"
+              className="search-input"
+              aria-label="搜索任务名称、目标或所属项目"
+              placeholder="搜索任务 / 目标 / 项目…"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                s.setHistoryPage(1);
+              }}
+            />
+            <select
+              className="filter-select"
+              aria-label="按执行状态筛选"
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                s.setHistoryPage(1);
+              }}
+            >
+              {STATUS_FILTERS.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        {!s.tasks.length && !s.tasksLoaded ? (
+          <div className="empty-block list-loading" role="status" aria-live="polite">
+            <span className="spinner on" /> 正在加载任务…
+          </div>
+        ) : !s.tasks.length ? (
           <div className="empty-block">
             <div className="eb-title">还没有任务</div>
             <div className="eb-hint">
@@ -28,18 +102,23 @@ export function HistoryView() {
               </button>
             </div>
           </div>
+        ) : !sorted.length ? (
+          <div className="empty-block">
+            <div className="eb-title">没有符合条件的任务</div>
+            <div className="eb-hint">换个关键词或状态筛选看看，或清空筛选查看全部任务。</div>
+          </div>
         ) : (
           <>
             <div className="p-table-wrap">
               <table className="p-table">
                 <thead>
                   <tr>
-                    <th>任务名称</th>
-                    <th>所属项目</th>
-                    <th>开始时间</th>
-                    <th>实例数</th>
-                    <th>执行状态</th>
-                    <th style={{ textAlign: "right" }}>操作</th>
+                    <SortTh label="任务名称" sortKey="name" sort={sort} onSort={setSort} />
+                    <SortTh label="所属项目" sortKey="project" sort={sort} onSort={setSort} />
+                    <SortTh label="创建时间" sortKey="created" sort={sort} onSort={setSort} />
+                    <SortTh label="实例数" sortKey="runs" sort={sort} onSort={setSort} />
+                    <SortTh label="执行状态" sortKey="status" sort={sort} onSort={setSort} />
+                    <th className="c-actions" style={{ textAlign: "right" }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -54,10 +133,12 @@ export function HistoryView() {
                         >
                           {t.name}
                         </button>
-                        <div className="cell-sub">{t.target_name || "—"}</div>
+                        <div className="cell-sub">{t.target_name || <EmptyVal />}</div>
                       </td>
-                      <td>{t.project_name || "—"}</td>
-                      <td className="c-time">{fmtEpoch(t.created_at)}</td>
+                      <td>{t.project_name || <EmptyVal />}</td>
+                      <td className="c-time" title={fmtEpochFull(t.created_at)}>
+                        {fmtEpoch(t.created_at)}
+                      </td>
                       <td>{typeof t.run_count === "number" ? t.run_count : "—"}</td>
                       <td className="c-status">
                         <StatusIconText status={t.status} />
@@ -87,10 +168,11 @@ export function HistoryView() {
             </div>
             <Pager
               page={page}
-              total={s.tasks.length}
+              total={sorted.length}
               label="个任务"
-              pageSize={PAGE_SIZE}
+              pageSize={s.pageSize}
               onPage={s.setHistoryPage}
+              onPageSize={s.setPageSize}
             />
           </>
         )}

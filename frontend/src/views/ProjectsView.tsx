@@ -1,10 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useConsole } from "../state";
-import { PencilSvg, Pager } from "../components/common";
-import { clampPage, fmtEpoch } from "../shared/format";
+import { EmptyVal, Pager, SortTh } from "../components/common";
+import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { sortRows, type SortState } from "../shared/list";
 import type { Project } from "../shared/types";
-
-const PAGE_SIZE = 10;
 
 function RowMenu({ project }: { project: Project }) {
   const s = useConsole();
@@ -52,7 +51,9 @@ function RowMenu({ project }: { project: Project }) {
       <button
         type="button"
         className="menu-dots"
-        aria-label="更多操作"
+        aria-label={"更多操作：" + project.name}
+        aria-haspopup="menu"
+        aria-expanded={open}
         title="更多操作"
         onClick={(e) => {
           e.stopPropagation();
@@ -61,9 +62,25 @@ function RowMenu({ project }: { project: Project }) {
       >
         ⋮
       </button>
-      <div className={"menu-pop" + (open ? " open" : "") + (up ? " up" : "")} ref={popRef}>
+      <div
+        className={"menu-pop" + (open ? " open" : "") + (up ? " up" : "")}
+        ref={popRef}
+        role="menu"
+      >
         <button
           type="button"
+          role="menuitem"
+          onClick={() => {
+            setOpen(false);
+            s.openEditModal("project", project);
+          }}
+        >
+          编辑项目…
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className="danger"
           onClick={() => {
             setOpen(false);
             s.requestDeleteProject(project);
@@ -78,6 +95,7 @@ function RowMenu({ project }: { project: Project }) {
 
 export function ProjectsView() {
   const s = useConsole();
+  const [sort, setSort] = useState<SortState | null>(null);
   const q = s.projectQuery;
   const all = q
     ? s.projects.filter(
@@ -87,8 +105,14 @@ export function ProjectsView() {
           (p.version || "").toLowerCase().indexOf(q) >= 0
       )
     : s.projects;
-  const page = clampPage(s.projectPage, all.length, PAGE_SIZE);
-  const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const sorted = sortRows(all, sort, {
+    name: (p) => p.name,
+    version: (p) => p.version || "",
+    created: (p) => Number(p.created_at) || 0,
+    tasks: (p) => Number(p.task_count) || 0,
+  });
+  const page = clampPage(s.projectPage, sorted.length, s.pageSize);
+  const rows = sorted.slice((page - 1) * s.pageSize, page * s.pageSize);
 
   return (
     <section className="view active" data-view="config">
@@ -130,6 +154,7 @@ export function ProjectsView() {
             <input
               id="project-search"
               className="search-input"
+              aria-label="搜索项目名称或描述"
               placeholder="搜索项目名称或描述…"
               spellCheck={false}
               value={s.projectQuery}
@@ -144,7 +169,11 @@ export function ProjectsView() {
           </div>
         </div>
 
-        {!s.projects.length ? (
+        {!s.projects.length && !s.projectsLoaded ? (
+          <div className="empty-block list-loading" role="status" aria-live="polite">
+            <span className="spinner on" /> 正在加载项目…
+          </div>
+        ) : !s.projects.length ? (
           <div className="empty-block">
             <div className="eb-title">还没有项目</div>
             <div className="eb-hint">
@@ -167,11 +196,11 @@ export function ProjectsView() {
               <table className="p-table">
                 <thead>
                   <tr>
-                    <th>项目名称</th>
-                    <th>版本</th>
+                    <SortTh label="项目名称" sortKey="name" sort={sort} onSort={setSort} />
+                    <SortTh label="版本" sortKey="version" sort={sort} onSort={setSort} />
                     <th className="c-desc">描述</th>
-                    <th>创建时间</th>
-                    <th style={{ textAlign: "right" }}>操作</th>
+                    <SortTh label="创建时间" sortKey="created" sort={sort} onSort={setSort} />
+                    <th className="c-actions" style={{ textAlign: "right" }}>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -188,24 +217,17 @@ export function ProjectsView() {
                         </button>
                         <div className="cell-sub">{p.task_count} 个任务</div>
                       </td>
-                      <td>{p.version || "—"}</td>
+                      <td>{p.version ? p.version : <EmptyVal />}</td>
                       <td className="c-desc">
                         <div className="cell-desc clamp-2" title={p.description}>
-                          {p.description ? p.description : <span className="cell-sub">（无描述）</span>}
+                          {p.description ? p.description : <EmptyVal />}
                         </div>
                       </td>
-                      <td className="c-time">{fmtEpoch(p.created_at)}</td>
+                      <td className="c-time" title={fmtEpochFull(p.created_at)}>
+                        {fmtEpoch(p.created_at)}
+                      </td>
                       <td className="c-actions">
                         <div className="row-actions">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="编辑"
-                            aria-label="编辑"
-                            onClick={() => s.openEditModal("project", p)}
-                          >
-                            <PencilSvg />
-                          </button>
                           <RowMenu project={p} />
                         </div>
                       </td>
@@ -216,10 +238,11 @@ export function ProjectsView() {
             </div>
             <Pager
               page={page}
-              total={all.length}
+              total={sorted.length}
               label="个项目"
-              pageSize={PAGE_SIZE}
+              pageSize={s.pageSize}
               onPage={s.setProjectPage}
+              onPageSize={s.setPageSize}
             />
           </>
         )}

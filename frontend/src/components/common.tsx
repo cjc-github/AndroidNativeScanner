@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { fmtCount, pageCount } from "../shared/format";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyText, fmtCount, pageCount } from "../shared/format";
+import { nextSort, type SortState } from "../shared/list";
 
 /* ---------- modal ---------- */
 
@@ -239,29 +240,139 @@ export function Pager({
   label = "条",
   pageSize = 10,
   onPage,
+  onPageSize,
 }: {
   page: number;
   total: number;
   label?: string;
   pageSize?: number;
   onPage: (page: number) => void;
+  onPageSize?: (size: number) => void;
 }) {
   const pages = pageCount(total, pageSize);
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total, page * pageSize);
   return (
     <div className="pager">
       <span className="pg-info">
-        共 {total} {label} · 第 {page} / {pages} 页
+        共 {total} {label}
+        {pages > 1 ? " · " + from + "\u2013" + to + " · 第 " + page + " / " + pages + " 页" : ""}
       </span>
-      <span className="pg-pages">
-        <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-          ‹ 上一页
-        </button>
-        {pageButtons(page, pages, onPage)}
-        <button type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-          下一页 ›
-        </button>
-      </span>
+      {pages > 1 && (
+        <span className="pg-pages">
+          <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+            ‹ 上一页
+          </button>
+          {pageButtons(page, pages, onPage)}
+          <button type="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+            下一页 ›
+          </button>
+        </span>
+      )}
+      {onPageSize && (
+        <label className="pg-size">
+          <span>每页</span>
+          <select
+            aria-label="每页显示条数"
+            value={pageSize}
+            onChange={(e) => onPageSize(Number(e.target.value))}
+          >
+            {[10, 20, 50].map((n) => (
+              <option key={n} value={n}>
+                {n} 条
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </div>
+  );
+}
+
+/* ---------- 可排序表头 ---------- */
+
+export function SortTh({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+  right,
+}: {
+  label: string;
+  sortKey: string;
+  sort: SortState | null;
+  onSort: (next: SortState) => void;
+  className?: string;
+  right?: boolean;
+}) {
+  const active = !!sort && sort.key === sortKey;
+  return (
+    <th
+      className={className}
+      style={right ? { textAlign: "right" } : undefined}
+      aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}
+    >
+      <button
+        type="button"
+        className={"th-sort" + (active ? " on" : "")}
+        title={"按" + label + "排序"}
+        onClick={() => onSort(nextSort(sort, sortKey))}
+      >
+        {label}
+        <span className="th-arrow" aria-hidden="true">
+          {active ? (sort!.dir === "asc" ? "↑" : "↓") : "↕"}
+        </span>
+      </button>
+    </th>
+  );
+}
+
+/* ---------- 空值占位：全站统一用 — ---------- */
+
+export function EmptyVal() {
+  return (
+    <span className="empty-val" title="未设置">
+      —
+    </span>
+  );
+}
+
+/* ---------- 一键复制小按钮 ---------- */
+
+const CopyGlyph = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V5a2 2 0 0 1 2-2h8" />
+  </svg>
+);
+
+const CheckGlyph = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 6 9 17l-5-5" />
+  </svg>
+);
+
+export function CopyButton({ text, label = "复制" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className={"icon-btn copy-btn" + (copied ? " is-copied" : "")}
+      title={copied ? "已复制" : label}
+      aria-label={copied ? "已复制" : label}
+      onClick={() =>
+        copyText(text, null, (ok) => {
+          if (!ok) return;
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        })
+      }
+    >
+      {copied ? <CheckGlyph /> : <CopyGlyph />}
+    </button>
   );
 }
 

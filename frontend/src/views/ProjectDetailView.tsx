@@ -3,16 +3,17 @@ import { useConsole } from "../state";
 import {
   ChartSvg,
   DocSvg,
+  EmptyVal,
   PencilSvg,
   PlusSvg,
   Pager,
+  SortTh,
   StatusIconText,
 } from "../components/common";
 import { TaskCapsSummary } from "../components/CapabilityTree";
-import { clampPage, fmtEpoch } from "../shared/format";
+import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { sortRows, type SortState } from "../shared/list";
 import type { Run, Task } from "../shared/types";
-
-const PAGE_SIZE = 10;
 
 function Breadcrumb({ items }: { items: { label: string; onClick?: () => void }[] }) {
   return (
@@ -128,8 +129,22 @@ function RunPage({ task, run }: { task: Task; run: Run }) {
 function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
   const s = useConsole();
   const [tab, setTab] = useState<"runs" | "info">("runs");
-  const page = clampPage(s.taskRunPage, runs.length, PAGE_SIZE);
-  const rows = runs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const [sort, setSort] = useState<SortState | null>(null);
+  const [runStatus, setRunStatus] = useState("all");
+  const filteredRuns = runs.filter((r) => {
+    if (runStatus === "all") return true;
+    if (runStatus === "success") return r.status === "success";
+    if (runStatus === "running") return r.status === "running";
+    return r.status !== "success" && r.status !== "running";
+  });
+  const sortedRuns = sortRows(filteredRuns, sort, {
+    seq: (r) => Number(r.seq) || 0,
+    findings: (r) => Number(r.finding_count) || 0,
+    duration: (r) => Number(r.duration_ms) || 0,
+    status: (r) => r.status || "",
+  });
+  const page = clampPage(s.taskRunPage, sortedRuns.length, s.pageSize);
+  const rows = sortedRuns.slice((page - 1) * s.pageSize, page * s.pageSize);
 
   const tabs = [
     { key: "runs" as const, label: "实例列表", count: runs.length },
@@ -221,18 +236,37 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                   <h2>运行实例</h2>
                   <div className="lh-sub">每次运行产生一个实例，点击实例名进入详情。</div>
                 </div>
+                <div className="lh-actions">
+                  <select
+                    className="filter-select"
+                    aria-label="按运行状态筛选实例"
+                    value={runStatus}
+                    onChange={(e) => {
+                      setRunStatus(e.target.value);
+                      s.setTaskRunPage(1);
+                    }}
+                  >
+                    <option value="all">全部状态</option>
+                    <option value="success">成功</option>
+                    <option value="failed">失败</option>
+                    <option value="running">运行中</option>
+                  </select>
+                </div>
               </div>
+              {!sortedRuns.length ? (
+                <div className="p-empty">没有符合筛选条件的运行实例。</div>
+              ) : (
               <div className="p-table-wrap">
                 <table className="p-table">
                   <thead>
                     <tr>
-                      <th>实例</th>
+                      <SortTh label="实例" sortKey="seq" sort={sort} onSort={setSort} />
                       <th className="c-desc">目标</th>
                       <th>分析内容</th>
-                      <th>发现项</th>
-                      <th>耗时</th>
-                      <th>状态</th>
-                      <th style={{ textAlign: "right" }}>操作</th>
+                      <SortTh label="发现项" sortKey="findings" sort={sort} onSort={setSort} />
+                      <SortTh label="耗时" sortKey="duration" sort={sort} onSort={setSort} />
+                      <SortTh label="状态" sortKey="status" sort={sort} onSort={setSort} />
+                      <th className="c-actions" style={{ textAlign: "right" }}>操作</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -249,10 +283,12 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                             >
                               实例 {r.seq}
                             </button>
-                            <div className="cell-sub">{fmtEpoch(r.created_at)}</div>
+                            <div className="cell-sub cell-time" title={fmtEpochFull(r.created_at)}>
+                              {fmtEpoch(r.created_at)}
+                            </div>
                           </td>
                           <td className="c-desc">
-                            <div className="cell-desc clamp-2">{r.target_name || "—"}</div>
+                            <div className="cell-one" title={r.target_name}>{r.target_name || <EmptyVal />}</div>
                           </td>
                           <td>
                             {caps2} · {r.analyzer_count} 个分析器
@@ -293,12 +329,14 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                   </tbody>
                 </table>
               </div>
+              )}
               <Pager
                 page={page}
-                total={runs.length}
+                total={sortedRuns.length}
                 label="个实例"
-                pageSize={PAGE_SIZE}
+                pageSize={s.pageSize}
                 onPage={s.setTaskRunPage}
+                onPageSize={s.setPageSize}
               />
             </div>
           )}
@@ -343,6 +381,7 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
 
 export function ProjectDetailView() {
   const s = useConsole();
+  const [taskSort, setTaskSort] = useState<SortState | null>(null);
 
   if (s.subPage && s.subRun && s.subPage.task) {
     return <RunPage task={s.subPage.task} run={s.subRun} />;
@@ -390,8 +429,13 @@ export function ProjectDetailView() {
   }
 
   const tasks = s.tasks.filter((t) => t.project_id === project.id);
-  const page = clampPage(s.taskPage, tasks.length, PAGE_SIZE);
-  const rows = tasks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const sortedTasks = sortRows(tasks, taskSort, {
+    name: (t) => t.name,
+    status: (t) => t.status || "",
+    created: (t) => Number(t.created_at) || 0,
+  });
+  const page = clampPage(s.taskPage, sortedTasks.length, s.pageSize);
+  const rows = sortedTasks.slice((page - 1) * s.pageSize, page * s.pageSize);
   const successCount = tasks.filter((t) => t.status === "success").length;
   const failureCount = tasks.length - successCount;
   const findingCount = tasks.reduce((sum, t) => sum + (Number(t.finding_count) || 0), 0);
@@ -412,7 +456,7 @@ export function ProjectDetailView() {
           </div>
           <div className="pb-meta">
             {project.version ? "版本 " + project.version + "　·　" : ""}
-            {project.description || "（暂无描述）"}　·　创建于 {fmtEpoch(project.created_at)}
+            {project.description || <EmptyVal />}　·　创建于 {fmtEpoch(project.created_at)}
           </div>
         </div>
         <div className="pb-actions">
@@ -432,12 +476,19 @@ export function ProjectDetailView() {
               <div className="lh-main">
                 <h2>任务列表</h2>
                 <div className="lh-sub">
-                  共 {tasks.length} 个任务 · 第 {page} / {Math.max(1, Math.ceil(tasks.length / PAGE_SIZE))} 页
+                  共 {tasks.length} 个任务
+                  {sortedTasks.length > s.pageSize
+                    ? " · 第 " + page + " / " + Math.max(1, Math.ceil(sortedTasks.length / s.pageSize)) + " 页"
+                    : ""}
                 </div>
               </div>
             </div>
 
-            {!tasks.length ? (
+            {!tasks.length && !s.tasksLoaded ? (
+              <div className="empty-block list-loading" role="status" aria-live="polite">
+                <span className="spinner on" /> 正在加载任务…
+              </div>
+            ) : !tasks.length ? (
               <div className="task-empty">
                 <div className="te-icon">
                   <DocSvg />
@@ -458,11 +509,11 @@ export function ProjectDetailView() {
                   <table className="p-table">
                     <thead>
                       <tr>
-                        <th>任务名称</th>
+                        <SortTh label="任务名称" sortKey="name" sort={taskSort} onSort={setTaskSort} />
                         <th className="c-desc">描述</th>
-                        <th>状态</th>
-                        <th>创建时间</th>
-                        <th style={{ textAlign: "right" }}>操作</th>
+                        <SortTh label="状态" sortKey="status" sort={taskSort} onSort={setTaskSort} />
+                        <SortTh label="创建时间" sortKey="created" sort={taskSort} onSort={setTaskSort} />
+                        <th className="c-actions" style={{ textAlign: "right" }}>操作</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -486,22 +537,20 @@ export function ProjectDetailView() {
                                 </span>
                               )}
                               <div className="cell-sub">
-                                {t.target_name || "—"} · {caps3}
+                                {t.target_name || <EmptyVal />} · {caps3}
                               </div>
                             </td>
                             <td className="c-desc">
                               <div className="cell-desc clamp-2" title={t.description}>
-                                {t.description ? (
-                                  t.description
-                                ) : (
-                                  <span className="cell-sub">（无描述）</span>
-                                )}
+                                {t.description ? t.description : <EmptyVal />}
                               </div>
                             </td>
                             <td className="c-status">
                               <StatusIconText status={t.status} />
                             </td>
-                            <td className="c-time">{fmtEpoch(t.created_at)}</td>
+                            <td className="c-time" title={fmtEpochFull(t.created_at)}>
+                              {fmtEpoch(t.created_at)}
+                            </td>
                             <td className="c-actions">
                               <div className="row-actions">
                                 <button
@@ -530,10 +579,11 @@ export function ProjectDetailView() {
                 </div>
                 <Pager
                   page={page}
-                  total={tasks.length}
+                  total={sortedTasks.length}
                   label="个任务"
-                  pageSize={PAGE_SIZE}
+                  pageSize={s.pageSize}
                   onPage={s.setTaskPage}
+                  onPageSize={s.setPageSize}
                 />
               </>
             )}

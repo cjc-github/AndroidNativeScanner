@@ -4,7 +4,6 @@ import { clampPage, fmtEpoch, fmtMs, fmtPct } from "../shared/format";
 import { SEV_LABEL } from "../shared/meta";
 import type { OverviewProject, Task } from "../shared/types";
 
-const PAGE_SIZE = 10;
 const RANGE_OPTIONS: [string, string][] = [
   ["1", "近 1 天"],
   ["3", "近 3 天"],
@@ -29,13 +28,13 @@ export function OverviewView() {
   const m = ov && ov.metrics;
   const jobs = ov && ov.jobs;
   const sev = ov && ov.severity;
-  const rate = m ? m.success_rate : tasks.length ? (success / tasks.length) * 100 : 0;
+  const rate = m ? (m.task_count ? m.success_rate : null) : tasks.length ? (success / tasks.length) * 100 : null;
   const severe = sev ? (Number(sev.critical) || 0) + (Number(sev.high) || 0) : null;
   const avg = m ? m.avg_duration_ms : tasks.length ? localDuration / tasks.length : 0;
   const metrics: { n: string | number; l: string }[] = [
     { n: m ? m.project_count || 0 : s.projects.length, l: "项目" },
     { n: m ? m.task_count || 0 : tasks.length, l: "任务" },
-    { n: fmtPct(rate), l: "成功率" },
+    { n: rate === null ? "—" : fmtPct(rate), l: "成功率" },
     { n: jobs ? (jobs.running || 0) + " / " + (jobs.queued || 0) : "—", l: "运行 / 排队" },
     { n: severe === null ? "—" : severe, l: "高危+严重" },
     { n: m ? m.finding_total || 0 : localFindings, l: "发现项" },
@@ -64,8 +63,8 @@ export function OverviewView() {
     trendSummary =
       "近 14 天 " +
       st +
-      " 个任务 · 成功率 " +
-      fmtPct(st ? (sf / st) * 100 : 0) +
+      " 个任务" +
+      (st ? " · 成功率 " + fmtPct((sf / st) * 100) : "") +
       " · " +
       findings +
       " 项发现。";
@@ -85,9 +84,9 @@ export function OverviewView() {
       s.ovProjectsRange === "all" ? 0 : now - Number(s.ovProjectsRange) * 86400;
     filteredProjects = allProjects.filter((p) => !p.last_scan_at || p.last_scan_at >= cutoff);
   }
-  const pPage = clampPage(s.ovProjectsPage || 1, filteredProjects.length, PAGE_SIZE);
-  const pStart = (pPage - 1) * PAGE_SIZE;
-  const pRows = filteredProjects.slice(pStart, pStart + PAGE_SIZE);
+  const pPage = clampPage(s.ovProjectsPage || 1, filteredProjects.length, s.pageSize);
+  const pStart = (pPage - 1) * s.pageSize;
+  const pRows = filteredProjects.slice(pStart, pStart + s.pageSize);
 
   /* recent tasks */
   let filteredTasks: Task[] = [];
@@ -95,9 +94,9 @@ export function OverviewView() {
     const cutoff = s.ovRecentRange === "all" ? 0 : now - Number(s.ovRecentRange) * 86400;
     filteredTasks = tasks.filter((t) => t.created_at >= cutoff);
   }
-  const rPage = clampPage(s.ovRecentPage || 1, filteredTasks.length, PAGE_SIZE);
-  const rStart = (rPage - 1) * PAGE_SIZE;
-  const rRows = filteredTasks.slice(rStart, rStart + PAGE_SIZE);
+  const rPage = clampPage(s.ovRecentPage || 1, filteredTasks.length, s.pageSize);
+  const rStart = (rPage - 1) * s.pageSize;
+  const rRows = filteredTasks.slice(rStart, rStart + s.pageSize);
 
   return (
     <section className="view active" data-view="overview">
@@ -379,8 +378,9 @@ export function OverviewView() {
                   page={pPage}
                   total={filteredProjects.length}
                   label="个项目"
-                  pageSize={PAGE_SIZE}
+                  pageSize={s.pageSize}
                   onPage={s.setOvProjectsPage}
+                  onPageSize={s.setPageSize}
                 />
               </>
             )}
@@ -438,7 +438,7 @@ export function OverviewView() {
                         <th>开始时间</th>
                         <th>实例数</th>
                         <th>状态</th>
-                        <th style={{ textAlign: "right" }}>操作</th>
+                        <th className="c-actions" style={{ textAlign: "right" }}>操作</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -481,8 +481,9 @@ export function OverviewView() {
                   page={rPage}
                   total={filteredTasks.length}
                   label="个任务"
-                  pageSize={PAGE_SIZE}
+                  pageSize={s.pageSize}
                   onPage={s.setOvRecentPage}
+                  onPageSize={s.setPageSize}
                 />
               </>
             )}

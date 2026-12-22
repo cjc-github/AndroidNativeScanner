@@ -1,16 +1,36 @@
 import { useEffect, useState } from "react";
 import { useConsole } from "../state";
 import { Pager } from "../components/common";
-import { clampPage, fmtEpoch } from "../shared/format";
+import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
 
-const PAGE_SIZE = 10;
+const SORT_OPTIONS: [string, string][] = [
+  ["name", "按名称排序"],
+  ["updated", "按更新时间排序"],
+];
 
 export function PresetsView() {
   const s = useConsole();
   const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [sortKey, setSortKey] = useState("name");
   useEffect(() => setPage(1), [s.presets]);
-  const cur = clampPage(page, s.presets.length, PAGE_SIZE);
-  const rows = s.presets.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
+
+  const q = query.trim().toLowerCase();
+  const filtered = s.presets.filter((p) => {
+    if (!q) return true;
+    return (
+      (p.name || "").toLowerCase().indexOf(q) >= 0 ||
+      (p.capabilities || []).some((id) => id.toLowerCase().indexOf(q) >= 0)
+    );
+  });
+  const sorted = filtered.slice().sort((a, b) => {
+    if (sortKey === "updated") {
+      return (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0);
+    }
+    return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN", { numeric: true });
+  });
+  const cur = clampPage(page, sorted.length, s.pageSize);
+  const rows = sorted.slice((cur - 1) * s.pageSize, cur * s.pageSize);
 
   return (
     <section className="view active" data-view="presets">
@@ -23,18 +43,54 @@ export function PresetsView() {
             </div>
           </div>
           <div className="lh-actions">
+            <input
+              id="preset-search"
+              className="search-input"
+              aria-label="搜索脚本名称或能力 ID"
+              placeholder="搜索脚本名称或能力 ID…"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+            <select
+              className="filter-select"
+              aria-label="脚本排序方式"
+              value={sortKey}
+              onChange={(e) => {
+                setSortKey(e.target.value);
+                setPage(1);
+              }}
+            >
+              {SORT_OPTIONS.map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
+              ))}
+            </select>
             <button className="primary" type="button" onClick={() => s.openPresetModal(null)}>
               ＋ 新建脚本
             </button>
           </div>
         </div>
 
-        {!s.presets.length ? (
+        {!s.presets.length && !s.presetsLoaded ? (
+          <div className="empty-block list-loading" role="status" aria-live="polite">
+            <span className="spinner on" /> 正在加载分析脚本…
+          </div>
+        ) : !s.presets.length ? (
           <div className="empty-block">
             <div className="eb-title">还没有分析脚本</div>
             <div className="eb-hint">
               把常用的分析项组合保存成脚本，创建任务时选中即可一键套用。
             </div>
+          </div>
+        ) : !sorted.length ? (
+          <div className="empty-block">
+            <div className="eb-title">没有匹配「{query}」的分析脚本</div>
+            <div className="eb-hint">换个关键词试试，或清空搜索框查看全部脚本。</div>
           </div>
         ) : (
           <>
@@ -52,7 +108,13 @@ export function PresetsView() {
                     <div className="pa-name">{p.name}</div>
                     <div className="pa-meta">
                       {caps}
-                      {p.updated_at ? " · 更新于 " + fmtEpoch(p.updated_at) : ""}
+                      {p.updated_at ? (
+                        <span title={fmtEpochFull(p.updated_at)}>
+                          {" · 更新于 " + fmtEpoch(p.updated_at)}
+                        </span>
+                      ) : (
+                        ""
+                      )}
                     </div>
                   </div>
                   <div className="pa-acts">
@@ -72,10 +134,11 @@ export function PresetsView() {
             })}
             <Pager
               page={cur}
-              total={s.presets.length}
+              total={sorted.length}
               label="个脚本"
-              pageSize={PAGE_SIZE}
+              pageSize={s.pageSize}
               onPage={setPage}
+              onPageSize={s.setPageSize}
             />
           </>
         )}

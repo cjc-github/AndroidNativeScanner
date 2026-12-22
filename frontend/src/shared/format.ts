@@ -13,6 +13,8 @@ export function fmtMs(n: unknown): string {
   return n < 1000 ? n + " ms" : (n / 1000).toFixed(2) + " s";
 }
 
+/** 统一的展示时间格式：YYYY-MM-DD HH:MM（不带秒）。
+ *  全控制台只此一种，避免同一份数据在不同页面长得不一样；需要秒时用 fmtTimeFull。 */
 export function fmtTime(iso?: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -27,15 +29,27 @@ export function fmtTime(iso?: string | null): string {
     " " +
     pad(d.getHours()) +
     ":" +
-    pad(d.getMinutes()) +
-    ":" +
-    pad(d.getSeconds())
+    pad(d.getMinutes())
   );
+}
+
+/** 带秒的完整时间，仅用于悬停 title 等需要精确到秒的地方。 */
+export function fmtTimeFull(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  const pad = (n: number) => (n < 10 ? "0" : "") + n;
+  return fmtTime(iso) + ":" + pad(d.getSeconds());
 }
 
 export function fmtEpoch(seconds?: number | null): string {
   if (!seconds) return "—";
   return fmtTime(new Date(seconds * 1000).toISOString());
+}
+
+export function fmtEpochFull(seconds?: number | null): string {
+  if (!seconds) return "—";
+  return fmtTimeFull(new Date(seconds * 1000).toISOString());
 }
 
 export function fmtCount(n: number | string): string {
