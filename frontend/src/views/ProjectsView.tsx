@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useConsole } from "../state";
 import { PencilSvg, Pager } from "../components/common";
 import { clampPage, fmtEpoch } from "../shared/format";
@@ -9,15 +9,42 @@ const PAGE_SIZE = 10;
 function RowMenu({ project }: { project: Project }) {
   const s = useConsole();
   const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("click", onDoc);
-    return () => document.removeEventListener("click", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // 表格容器为了横向滚动设了 overflow，纵向也会裁剪绝对定位的下拉：
+  // 下方放不下时给菜单加上 .up 改为向上弹，否则最后一行的菜单点不到。
+  useLayoutEffect(() => {
+    if (!open) {
+      setUp(false);
+      return;
+    }
+    const pop = popRef.current;
+    if (!pop) return;
+    const rect = pop.getBoundingClientRect();
+    const wrap = pop.closest(".p-table-wrap");
+    const limit = wrap
+      ? wrap.getBoundingClientRect()
+      : { top: 0, bottom: window.innerHeight };
+    // 下方放不下、且容器内上方还装得下整块菜单，才改成向上弹
+    setUp(rect.bottom > limit.bottom + 1 && rect.top - limit.top > rect.height + 8);
   }, [open]);
 
   return (
@@ -34,7 +61,7 @@ function RowMenu({ project }: { project: Project }) {
       >
         ⋮
       </button>
-      <div className={"menu-pop" + (open ? " open" : "")}>
+      <div className={"menu-pop" + (open ? " open" : "") + (up ? " up" : "")} ref={popRef}>
         <button
           type="button"
           onClick={() => {
