@@ -55,13 +55,14 @@ powershell -ExecutionPolicy Bypass -File scripts/start.ps1   # Windows
 ```
 
 ```bash
-./scripts/start.sh --port 9000      # 换端口（默认 8791）
-./scripts/start.sh --no-open        # 不自动打开浏览器
+./scripts/start.sh --backend 9000                        # 修改后端端口（默认 8791，兼容 --port）
+./scripts/start.sh --frontend 5174 --backend 9000        # 开发模式：单独指定前端与后端端口
+./scripts/start.sh --no-open                             # 不自动打开浏览器
 ```
 
 镜像源在 `backend/pip-mirrors.toml` 里配置（默认阿里云），换源只改 `active` 一行，详见 [pip 镜像源配置](docs/pip-mirrors.md)。完整启动日志写在 `backend/logs/start.log`。
 
-启动脚本固定使用 `backend/.venv` 内的本地 Python（不存在时创建），依赖只安装进 `backend/.venv`；脚本内设置的 `VIRTUAL_ENV` / `PATH` / `PYTHONPATH` 只作用于本次启动及其子进程，不修改系统 Python 环境，也不向系统或用户级 site-packages 安装包。
+启动脚本固定使用 `backend/.venv` 内的本地 Python（不存在时创建），依赖只安装进 `backend/.venv`；脚本内设置的 `VIRTUAL_ENV` / `PATH` / `PYTHONPATH` 只作用于本次启动及其子进程，不修改系统 Python 环境，也不向系统或用户级 site-packages 安装包。端口被占用时脚本会直接退出并打印换端口示例，例如 `./scripts/start.sh --frontend 5174 --backend 8792`。
 
 直接用命令行：
 

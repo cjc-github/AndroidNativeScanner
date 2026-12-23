@@ -13,7 +13,7 @@
 
 | 脚本 | 用途 |
 | --- | --- |
-| `start.sh` / `start.ps1` | 一键启动：自动创建/复用 `backend/.venv`、按 `backend/requirements.txt` 安装依赖并启动 Web 控制台；参数透传给 `backend/server.py`（`--port` / `--host` / `--timeout` / `--no-open`） |
+| `start.sh` / `start.ps1` | 一键启动：自动创建/复用 `backend/.venv`、按 `backend/requirements.txt` 安装依赖并启动 Web 控制台；`start.sh` 支持 `--backend PORT`（兼容 `--port`）与 `--frontend PORT`（显式指定时同时启动 Vite 开发服务），其他参数透传给 `backend/server.py` |
 | `start-web.sh` / `start-web.bat` | 复用已就绪的 `backend/.venv` 直接启动 Web 控制台；缺少 `backend/.venv` 时回退系统 Python 并给出警告 |
 
 ## 后端脚本
@@ -28,8 +28,13 @@
 
 ```bash
 ./scripts/start.sh                         # Linux / macOS
-./scripts/start.sh --port 9000
+./scripts/start.sh --backend 9000
+./scripts/start.sh --frontend 5174 --backend 9000
 ./scripts/start.sh --no-open --timeout 600
 powershell -ExecutionPolicy Bypass -File scripts/start.ps1   # Windows
 ./scripts/start-web.sh                     # 已安装依赖时直接起服务
 ```
+
+端口被占用时脚本会立即退出并给出可复制的换端口命令（如
+`./scripts/start.sh --frontend 5174 --backend 8792`）；指定 `--frontend` 时后端日志写入
+`backend/logs/backend.log`，前端 Vite 日志写入 `frontend/logs/frontend.log`。
