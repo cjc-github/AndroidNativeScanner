@@ -131,6 +131,17 @@ def test_read_body_returns_early_when_the_peer_sends_less_than_it_declared():
     assert body == b"\x7fELF"
 
 
+def test_sample_listing_includes_pe_artifacts(tmp_path, monkeypatch):
+    samples = tmp_path / "in"
+    samples.mkdir()
+    for name in ("liba.so", "libb.dll", "app.exe", "driver.sys", "notes.txt"):
+        (samples / name).write_bytes(b"MZ")
+    monkeypatch.setattr(console, "SAMPLES_DIR", samples)
+    names = {item["name"] for item in console._list_samples()}
+    assert {"liba.so", "libb.dll", "app.exe", "driver.sys"} <= names
+    assert "notes.txt" not in names
+
+
 def test_read_body_reads_exactly_the_declared_length():
     handler = console.Handler.__new__(console.Handler)
 

@@ -20,7 +20,7 @@ Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六�
 
 > 里程碑快照（2026-10-29）：六大模块目录、40 项原始能力、2 项自动化增强能力以及为动态链接、交叉引用、动态加载风险与种子生成新增的 4 项能力（`basic.dynamic`、`basic.xref`、`security.dynamic-loading`、`automation.seed`）的命令外壳已经建立，advanced 八项能力已全部落地；当时 `basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading` Analyzer（外加三条内置安全规则）已实现，其余 Analyzer 当时尚未迁移。
 >
-> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-12-22，已实现 36/46）。**
+> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-12-29，已实现 37/47；新增 `basic.pe` 支持 Windows DLL/PE 分析）。**
 
 ## 文档导航
 
@@ -28,7 +28,7 @@ Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六�
 |---|---|
 | [快速使用](docs/quickstart.md) | 一键启动、安装、最常用命令和输出选项（一页） |
 | [pip 镜像源配置](docs/pip-mirrors.md) | 切换国内镜像，解决安装慢的问题 |
-| [模块体系](docs/module-system.md) | 六大产品模块、46 项能力及跨域依赖规则 |
+| [模块体系](docs/module-system.md) | 六大产品模块、47 项能力及跨域依赖规则 |
 | [项目状态与路线图](docs/project-status.md) | 已完成、未实现和下一阶段验收标准 |
 | [功能实现状态清单](docs/feature-status.md) | 已实现功能点与框架层缺口一页清单 |
 | [未完成分析能力与技术债](docs/pending-capabilities.md) | 只有外壳或尚未落地能力的逐项分析 |
@@ -73,8 +73,9 @@ PYTHONPATH=backend/src python3 -m soinsight modules list
 PYTHONPATH=backend/src python3 -m soinsight modules show basic
 PYTHONPATH=backend/src python3 -m soinsight doctor
 
-# 领域命令（46 项能力中 36 项已实现，其余为能力外壳）
+# 领域命令（47 项能力中 37 项已实现，其余为能力外壳）
 PYTHONPATH=backend/src python3 -m soinsight basic elf README.md --format json
+PYTHONPATH=backend/src python3 -m soinsight basic pe C:/Windows/System32/version.dll --format json
 PYTHONPATH=backend/src python3 -m soinsight basic symbols libfoo.so
 PYTHONPATH=backend/src python3 -m soinsight basic dwarf libfoo.so --format json
 PYTHONPATH=backend/src python3 -m soinsight advanced strings libfoo.so
@@ -157,14 +158,14 @@ npm run build        # 类型检查 + 构建，产物写到 ../backend/src/soins
 npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
 ```
 
-- 控制台六个视图：总览（指标卡 / 近 14 天趋势 / 风险分布 / 最近失败 / 项目最近扫描 / 最近任务）、项目管理（搜索 / 排序 / 分页 + 行尾菜单编辑与删除）、任务管理、分析脚本（受 git 管理的预置脚本）、分析结果、设置（界面风格 / 当前偏好 / 运行环境 / 分析能力）；
+- 控制台六个视图：总览（指标卡 / 近 14 天趋势 / 风险分布 / 最近失败 / 项目最近扫描 / 最近任务）、项目管理（搜索 / 排序 / 分页 + 行尾菜单编辑与删除）、任务管理、分析脚本（受 git 管理的预置脚本）、分析结果、设置（界面风格 / 运行环境 / 分析能力）；
 - 分析结果页：按 Analyzer 分 Tab（支持搜索与全部展开 / 折叠）、任务概览可「重新运行」与「导出 Markdown / HTML」、目标路径与 SHA-256 一键复制；
 - 界面风格：8 套色板（暗黑/明亮指挥中心、清爽/暗黑 SaaS、极简/浅色开发者终端、霓虹薄荷/浅色霓虹薄荷），快捷键 1–8 切换，选择存 localStorage，主控制台与深度分析台共用；
 - 支持拖拽上传、服务器绝对路径、`backend/in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
 - 分析能力支持任意多选（依赖自动补齐），也可切到「全量分析」跑全部已实现 Analyzer；
 - 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
 - 结果 JSON 由服务端存到 `backend/reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
-- 数据存储：分析脚本（预置）存 `backend/presets/*.json`（受 git 管理、随仓库分发），读取时自动同步进本地 `backend/.soinsight/web.db` 的 `presets` 表（镜像，已 gitignore）；项目 / 任务 / 运行实例存本地 `backend/.soinsight/state.json`（结果载荷另存 `.soinsight/results/`），不进数据库也不随仓库分发。旧版数据用 `backend/scripts/migrate_storage.py` 一次性迁移；
+- 数据存储：分析脚本（预置）存 `backend/presets/*.json`（受 git 管理、随仓库分发），读取时自动同步进本地 `backend/.soinsight/web.db` 的 `presets` 表（镜像，已 gitignore）；项目 / 任务 / 运行实例存本地 `backend/.soinsight/state.json`（结果载荷另存 `.soinsight/results/`，任务上传的目标文件保存在 `.soinsight/uploads/` 以便重新运行，任务/项目删除后自动清理），不进数据库也不随仓库分发。旧版数据用 `backend/scripts/migrate_storage.py` 一次性迁移；
 - `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要，入口在「设置 → 运行环境」；
 - `soinsight web` 与 `backend/server.py` 是同一个控制台的两个入口，功能完全一致。
 - 接口文档：启动后访问 `http://127.0.0.1:8791/api/docs`（OpenAPI 3.0 JSON 见 `/api/openapi.json`）。
@@ -224,27 +225,29 @@ AndroidNativeScanner/
 
 ## SO 分析能力现状（实现 / 未实现）
 
-> 快照日期：2026-12-22。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
-> `analyzers/builtin.py` 逐项核对：六大模块共 **46 项能力**，**36 项已接入真实 Analyzer（✅）**，
+> 快照日期：2026-12-29。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
+> `analyzers/builtin.py` 逐项核对：六大模块共 **47 项能力**，**37 项已接入真实 Analyzer（✅）**，
 > **10 项只有目录/命令外壳（保持未勾选）**。调用未实现能力返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
+> 运行时按目标格式（ELF / PE）自动过滤不适用分析器；对 DLL/PE 目标执行完整 scan 时只运行格式兼容的分析器，不再产生 `INVALID_ELF` 级联错误。
 > 逐项细节见 [项目状态与路线图](docs/project-status.md)、[功能实现状态清单](docs/feature-status.md)
 > 与 [未完成分析能力与技术债](docs/pending-capabilities.md)。
 
 | 模块 | 能力数 | 已实现 |
 |---|---|---|
-| 基础分析 `basic` | 13 | ✅ 13 |
+| 基础分析 `basic` | 14 | ✅ 14 |
 | 高级分析 `advanced` | 8 | ✅ 8 |
 | 安全分析 `security` | 5 | ✅ 5 |
 | 动态分析 `dynamic` | 5 | ✅ 5 |
 | AI 分析 `ai` | 8 | ✅ 0 |
 | 自动化 `automation` | 7 | ✅ 5 |
-| **合计** | **46** | **✅ 36** |
+| **合计** | **47** | **✅ 37** |
 
-### 基础分析 `basic`（13/13）
+### 基础分析 `basic`（14/14）
 
-- [x] `basic.file` — 文件属性、SHA-256、Magic 与格式识别
+- [x] `basic.file` — 文件属性、SHA-256、Magic 与格式识别（ELF / PE）
+- [x] `basic.pe` — Windows PE/DLL 头、节表、导入导出表、资源、调试路径与安全标志（ASLR/DEP/CFG/签名）
 - [x] `basic.elf` — ELF 类、字节序、类型、机器、入口与段表
-- [x] `basic.symbols` — `.dynsym`/`.symtab` 导出枚举 + Itanium C++ demangle + JNI 签名恢复
+- [x] `basic.symbols` — `.dynsym`/`.symtab` 导出枚举 + Itanium C++ demangle + JNI 签名恢复；PE 导入/导出表也接入同一符号结果（`format=pe`）
 - [x] `basic.dwarf` — DWARF 2-5 参数名/参数类型/返回类型/声明位置，渲染层与 `basic.symbols` 联合
 - [x] `basic.types` — ELF+DWARF 合并恢复函数签名、全局变量与 class/struct/union/enum 复合类型
 - [x] `basic.cpp` — RTTI/vtable/typeinfo + 构造析构克隆码 + 虚方法/继承（DWARF 基类与 RTTI 互证）
@@ -269,11 +272,11 @@ AndroidNativeScanner/
 
 ### 安全分析 `security`（5/5）
 
-- [x] `security.hardening` — PIE/NX/RELRO + 栈保护(Canary)/CFI/AArch64 PAC
-- [x] `security.dangerous-api` — 符号名精确匹配危险 API（FORTIFY 归一化 + 严重度阈值），计划内带调用点证据
-- [x] `security.vulnerability` — 危险 API 命中映射到 CWE 并生成漏洞模式 Finding，置信度 MEDIUM；**有污点证据时标记 `parameter_controllable`**，并为「污点到达的 sink」单独生成 Finding（携带 source→caller→sink 的完整链路）
+- [x] `security.hardening` — ELF 的 PIE/NX/RELRO + Canary/CFI/AArch64 PAC；PE 的 ASLR / DEP / CFG / High Entropy VA / 数字签名检查
+- [x] `security.dangerous-api` — 符号名精确匹配危险 API（FORTIFY 归一化 + 严重度阈值），PE 导入表按 Windows API 大小写不敏感匹配，计划内带调用点证据
+- [x] `security.vulnerability` — 危险 API 命中映射到 CWE 并生成漏洞模式 Finding（ELF / PE），置信度 MEDIUM；**有污点证据时标记 `parameter_controllable`**，并为「污点到达的 sink」单独生成 Finding（携带 source→caller→sink 的完整链路）
 - [x] `security.risk` — hardening/dangerous-api/strings 三源聚合去重 + 风险分档
-- [x] `security.dynamic-loading` — 继承 RPATH、可写搜索路径、`DT_TEXTREL`、`DF_SYMBOLIC`
+- [x] `security.dynamic-loading` — ELF 的继承 RPATH、可写搜索路径、`DT_TEXTREL`、`DF_SYMBOLIC`；PE 导入表的相对 DLL 路径 / 非系统目录绝对路径检查
 - [x] 内置 Rule — `security.sensitive-string` / `security.hardcoded-url` / `security.encoded-payload`
 
 ### 动态分析 `dynamic`（5/5）
@@ -316,6 +319,7 @@ AndroidNativeScanner/
 - [x] 六大模块目录与 `<module>.<capability>` 命名空间
 - [x] 领域 CLI 命令树、`modules list/show`、`scan --module/--module-available`
 - [x] **多目标扫描与目录批量展开**（`scan` 接受多个路径/目录，`--include`/`--exclude` 过滤，逐目标基线与门禁；**Web 控制台同样支持目录批量**）
+- [x] **PE / DLL 分析支持**（`basic.pe` 解析 PE 头、节表、导入导出表、资源与安全标志；`basic.symbols` 接入 PE 导入导出；PE 安全链 `hardening` / `dangerous-api` / `dynamic-loading` / `vulnerability` / `risk` 可完整执行；按目标格式自动路由兼容分析器）
 - [x] YAML 配置体系（Schema、`config create/list/show/validate/use/set/unset`）
 - [x] Analyzer/Rule/Profile/Renderer SDK 与依赖 DAG + stage 并发 Scheduler
 - [x] 运行时控制：超时看门狗、SIGINT 取消令牌、进度观察者
@@ -390,13 +394,13 @@ PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available ba
 > 代码指纹覆盖包内所有 `.py`，因此正常改代码会自动失效；但同一进程内指纹只算一次，
 > 手工连续验证时容易读到旧条目。用 `soinsight cache prune` 清理旧版本条目。
 
-### 能力清单核实结论（2026-11-09 逐项核实；2026-12-22 复核计数仍为 36/46）
+### 能力清单核实结论（2026-11-09 逐项核实；2026-12-29 复核计数 37/47）
 
 清单不是按代码写的，而是逐项在**真实样本**（`backend/in/libtest_demo.so`，随仓库提供）上跑出来的。需要更多跨架构样本时，运行 `python3 backend/scripts/fetch_samples.py`（Windows 用 `py -3 backend/scripts/fetch_samples.py`）下载并校验，或自行放一个真实 `.so` 到 `backend/in/`。详见 [快速使用 · 获取验证样本](docs/quickstart.md)：
 
 | 核实项 | 方式 | 结论 |
 |---|---|---|
-| 实现计数 | 重算注册表与能力目录 | 36/46，AI 族 8 项 + `automation.crash-cluster`/`workflow` 仅有外壳 |
+| 实现计数 | 重算注册表与能力目录 | 37/47，AI 族 8 项 + `automation.crash-cluster`/`workflow` 仅有外壳 |
 | 控制流平坦化 | 真实 CFG 构建 + 真实库回归 | 真实未混淆库 124 个函数**零误报** |
 | 参数可控性 | 与调用图做地址交叉验证 | 危险 API 的调用点地址在调用图与污点事实中一致 |
 | 动态族安全性 | 替换 `subprocess` 为探针 | 授权后仍**零次**子进程调用，`executed` 全为 false |

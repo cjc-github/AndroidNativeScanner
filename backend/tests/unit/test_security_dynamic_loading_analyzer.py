@@ -83,7 +83,12 @@ def test_analyzer_id_matches_the_catalog():
         "dynamic-loading"
     )
     assert SecurityDynamicLoadingAnalyzer.metadata.id == capability.id
-    assert SecurityDynamicLoadingAnalyzer.metadata.requires == ("basic.dynamic",)
+    assert SecurityDynamicLoadingAnalyzer.metadata.requires == ("basic.file",)
+    assert set(SecurityDynamicLoadingAnalyzer.metadata.optional_requires) == {
+        "basic.dynamic",
+        "basic.pe",
+    }
+    assert set(SecurityDynamicLoadingAnalyzer.metadata.supported_formats) == {"elf", "pe"}
 
 
 def test_analyzer_requires_the_upstream_dynamic_facts():
@@ -243,3 +248,55 @@ def test_format_text_lists_the_findings():
     assert text.startswith("=== 动态加载风险 ===")
     assert "libc.so" in text
     assert "=== 风险项 ===" in text
+
+def _analysis_with_pe(imports: list[dict]):
+    target = AnalysisTarget(
+        path=Path("sample.dll"),
+        real_path=Path("sample.dll"),
+        name="sample.dll",
+        size=1,
+        sha256="test",
+        file_type="pe",
+    )
+    context = AnalysisContext("run", target, RuntimeConfig(extra={}))
+    context.add_result(
+        AnalysisResult(
+            analyzer_id="basic.pe",
+            analyzer_version="1.0.0",
+            status=AnalysisStatus.SUCCESS,
+            data={"imports": imports},
+        )
+    )
+    return SecurityDynamicLoadingAnalyzer().analyze(target, context)
+
+
+def test_pe_normal_imports_produce_no_finding():
+    result = _analysis_with_pe(
+        [{"dll": "KERNEL32.dll", "functions": [{"name": "ReadFile"}]}]
+    )
+
+    assert result.status == AnalysisStatus.SUCCESS
+    assert result.data["needed"] == ["KERNEL32.dll"]
+    assert result.findings == []
+
+
+def test_pe_relative_import_path_is_reported():
+    result = _analysis_with_pe([{"dll": "..\\libs\\evil.dll", "functions": []}])
+
+    assert "security.dynamic-loading.pe-relative-dll-path" in _rules(result)
+    assert result.data["relative_path_entries"] == ["..\\libs\\evil.dll"]
+
+
+def test_pe_absolute_path_outside_system_dirs_is_reported():
+    result = _analysis_with_pe([{"dll": "D:\\tools\\evil.dll", "functions": []}])
+
+    assert "security.dynamic-loading.pe-untrusted-dll-path" in _rules(result)
+    assert result.data["untrusted_dll_paths"] == ["D:\\tools\\evil.dll"]
+
+
+def test_pe_system32_absolute_path_is_not_reported():
+    result = _analysis_with_pe(
+        [{"dll": "C:\\Windows\\System32\\user32.dll", "functions": []}]
+    )
+
+    assert result.findings == []

@@ -15,9 +15,10 @@ the security rules.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
-__all__ = ["FormatHit", "magic_bytes", "scan"]
+__all__ = ["FormatHit", "detect_file_format", "magic_bytes", "scan"]
 
 _MAX_OFFSETS_PER_FORMAT = 64
 
@@ -72,6 +73,44 @@ def _verify_dex(blob: bytes, offset: int) -> bool:
 
 def _verify_elf(blob: bytes, offset: int) -> bool:
     return len(blob) >= offset + 6 and blob[offset + 4] in (1, 2)
+
+
+def _verify_pe(blob: bytes, offset: int) -> bool:
+    """A PE image has MZ at the start and PE\\0\\0 at e_lfanew."""
+    if len(blob) < offset + 64:
+        return False
+    lfanew = int.from_bytes(blob[offset + 0x3C : offset + 0x40], "little")
+    signature_at = offset + lfanew
+    return (
+        lfanew >= 0
+        and len(blob) >= signature_at + 4
+        and blob[signature_at : signature_at + 4] == b"PE\x00\x00"
+    )
+
+
+def detect_file_format(path: Path | str) -> str:
+    """Classify a file as ``elf``, ``pe`` or ``unknown`` by its header.
+
+    This is the small, format-independent check the runtime uses to route
+    format-specific analyzers; the full validation and parsing happen inside
+    the ELF and PE parsers themselves.
+    """
+    if path is None:
+        return "unknown"
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(64)
+            if head[:4] == b"\x7fELF":
+                return "elf"
+            if len(head) >= 64 and head[:2] == b"MZ":
+                lfanew = int.from_bytes(head[0x3C:0x40], "little")
+                if lfanew >= 0:
+                    stream.seek(lfanew)
+                    if stream.read(4) == b"PE\x00\x00":
+                        return "pe"
+    except (OSError, TypeError, ValueError):
+        return "unknown"
+    return "unknown"
 
 
 def _verify_gif(blob: bytes, offset: int) -> bool:
@@ -129,6 +168,7 @@ _SIGNATURES: tuple[tuple[str, str, bytes, Callable[[bytes, int], bool]], ...] = 
     ("dex", "mobile", b"dex\n", _verify_dex),
     ("apk-signing-block", "mobile", b"APK Sig Block 42", lambda blob, offset: True),
     ("elf", "executable", b"\x7fELF", _verify_elf),
+    ("pe", "executable", b"MZ", _verify_pe),
     ("macho", "executable", b"\xfe\xed\xfa\xce", _verify_macho),
     ("macho64", "executable", b"\xfe\xed\xfa\xcf", _verify_macho),
     ("fat-macho", "executable", b"\xca\xfe\xba\xbe", _verify_fat_macho),

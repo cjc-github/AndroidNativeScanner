@@ -31,6 +31,7 @@ class AutomationFuzzTargetAnalyzer(Analyzer):
         version="1.0.0",
         description="Rank static entry points a fuzzer could drive.",
         requires=("basic.symbols", "basic.types"),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

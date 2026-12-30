@@ -50,6 +50,7 @@ _FORMAT_EXTENSIONS = {
 #: in, so a report on its own still works.
 _SUMMARIZED = (
     "basic.file",
+    "basic.pe",
     "basic.elf",
     "basic.symbols",
     "basic.dwarf",

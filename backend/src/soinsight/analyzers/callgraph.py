@@ -38,6 +38,7 @@ class BasicCallgraphAnalyzer(Analyzer):
         version="1.0.0",
         description="Resolve direct calls, PLT imports and indirect call sites.",
         requires=(),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

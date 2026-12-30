@@ -43,6 +43,7 @@ class BasicTypesAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover function signatures, variables and composite types.",
         requires=("basic.elf", "basic.dwarf"),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

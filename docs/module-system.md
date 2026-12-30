@@ -6,14 +6,14 @@ SOInsight V2 以 `docs/design/design_v2.0.md` 为唯一主设计基线。一级�
 
 | 模块 ID | 中文名 | 能力数 | CLI 前缀 | 定位 |
 |---|---|---:|---|---|
-| `basic` | 基础分析 | 13 | `soinsight basic` | 建立二进制、ELF、代码结构和统一 IR 基础事实 |
+| `basic` | 基础分析 | 14 | `soinsight basic` | 建立二进制、ELF/PE、代码结构和统一 IR 基础事实 |
 | `advanced` | 高级分析 | 8 | `soinsight advanced` | 从基础事实识别字符串、算法、协议、工具链等语义 |
 | `security` | 安全分析 | 5 | `soinsight security` | 形成安全 Finding、证据和风险结论 |
 | `dynamic` | 动态分析 | 5 | `soinsight dynamic` | 在授权与隔离环境中采集运行时证据 |
 | `ai` | AI 分析 | 8 | `soinsight ai` | 消费已有证据进行语义恢复与解释 |
 | `automation` | 自动化 | 7 | `soinsight automation` | 组合能力形成 Diff、Fuzz、报告和 CI 工作流 |
 
-前 40 项能力来自 V2 原始设计；`automation.report` 和 `automation.workflow` 是为了兑现“自动化报告、批处理和 CI 集成”目标而补充的编排能力；`basic.dynamic`、`security.dynamic-loading`、`basic.xref` 与 `automation.seed` 是为补齐动态链接事实、动态加载风险判定、代码到数据的交叉引用和种子生成而新增的能力。
+前 40 项能力来自 V2 原始设计；`automation.report` 和 `automation.workflow` 是为了兑现“自动化报告、批处理和 CI 集成”目标而补充的编排能力；`basic.dynamic`、`security.dynamic-loading`、`basic.xref` 与 `automation.seed` 是为补齐动态链接事实、动态加载风险判定、代码到数据的交叉引用和种子生成而新增的能力；`basic.pe` 是为 Windows DLL/PE 解析新增的能力。
 
 ## 2. 能力目录
 
@@ -22,6 +22,7 @@ SOInsight V2 以 `docs/design/design_v2.0.md` 为唯一主设计基线。一级�
 | 命令 | 稳定能力 ID | 能力 | 状态 |
 |---|---|---|---|
 | `basic file` | `basic.file` | 文件分析 | 已实现 |
+| `basic pe` | `basic.pe` | PE / DLL 解析 | 已实现 |
 | `basic elf` | `basic.elf` | ELF 解析 | 已实现 |
 | `basic symbols` | `basic.symbols` | Symbol 解析 | 已实现 |
 | `basic dwarf` | `basic.dwarf` | DWARF 解析 | 已实现 |
@@ -35,9 +36,11 @@ SOInsight V2 以 `docs/design/design_v2.0.md` 为唯一主设计基线。一级�
 | `basic xref` | `basic.xref` | 交叉引用 | 已实现 |
 | `basic jni` | `basic.jni` | JNI 注册表 | 已实现（静态+动态） |
 
+`basic.pe` 解析 Windows PE/COFF（DLL/EXE）镜像：COFF 与可选头（PE32/PE32+）、节表、导入表、导出表（含 forwarder）、资源目录、调试目录/PDB 路径以及 DLL 安全标志（ASLR、DEP/NX、CFG、High Entropy VA、数字签名、.NET）。运行时按目标魔数识别 `elf`/`pe`，只调度对应格式兼容的分析器，PE 目标不会再触发 ELF 分析器的 `INVALID_ELF` 级联错误。
+
 `basic.jni` 把 JNI 注册表统一到一个视图里：静态侧是 `basic.symbols` 已经解码的 `Java_*` 导出（包名/类名/方法名/参数类型）；动态侧从 `RegisterNatives` 消费的 `JNINativeMethod` 数组还原——数组在可写段（如 `.data.rel.ro` 或 `.data`），每个指针槽带一条加载期重定位（加载器必需，strip 也不会剥掉）——64 位用 RELA addend，32 位 ARM 用 SHT_REL 内联值，函数指针槽还可能是 `R_ARM_ABS32` 的符号重定位（值为 符号+addend）；据此把 name 字符串、Java 方法描述符和函数地址一一对应；函数地址能回查符号表就给函数名，strip 后只给地址并明确告警。方法名是简名时，所属 Java 类由运行时的 `FindClass` 决定，静态不可知，输出中如实标注。纯静态，不执行目标。
 
-`basic.symbols` 采集 `.dynsym`/`.symtab` 符号事实，并从 Itanium C++ mangled name 恢复参数类型、从 JNI native 方法名恢复 Java 包名/类名/方法名与参数类型。其依赖链为 `basic.file → basic.elf → basic.symbols`；mangled name 与 JNI 名之外的签名信息（DWARF 参数名、完整类型）不存在于二进制中，不做推测。
+`basic.symbols` 采集 `.dynsym`/`.symtab` 符号事实，并从 Itanium C++ mangled name 恢复参数类型、从 JNI native 方法名恢复 Java 包名/类名/方法名与参数类型；PE 目标把导出表/导入表映射到同一 `functions`/`imports` 结构（`format=pe`）。其硬依赖为 `basic.file`，按目标格式自行解析 ELF 或 PE；mangled name 与 JNI 名之外的签名信息（DWARF 参数名、完整类型）不存在于二进制中，不做推测。
 
 `basic.dwarf` 解析 DWARF 2-5 调试信息（`.debug_info`/`.debug_abbrev`/`.debug_str`/`.debug_line_str` 与 `.debug_line` 行号表头），提取 `DW_TAG_subprogram` 的参数名、参数类型、返回类型与 `DW_AT_decl_file`/`DW_AT_decl_line`，并按父 DIE 链还原类/命名空间限定名；类外定义沿 `DW_AT_specification`/`DW_AT_abstract_origin` 链继承声明属性，同一符号的声明/定义记录按 linkage 合并（DWARF5 的行号表格式与 0 基文件/目录索引按规范处理）。其依赖链为 `basic.file → basic.elf → basic.dwarf`；调试信息缺失记为事实（`has_debug_info: false`），畸形记 `DWARF_UNREADABLE` 警告，不影响其余分析。渲染层会把 DWARF 参数名按 mangled name 联合回 `basic.symbols` 的签名。
 
@@ -69,7 +72,7 @@ SOInsight V2 以 `docs/design/design_v2.0.md` 为唯一主设计基线。一级�
 | `advanced obfuscation` | `advanced.obfuscation` | 混淆识别 | 已实现 |
 
 `advanced.strings` 对任意文件（含非 ELF）做纯 Python 可见串提取并去重计数，可选
-URL/敏感凭据/Base64 分类并归属到 ELF 分节；截断时给出 `STRINGS_TRUNCATED` /
+URL/敏感凭据/Base64 分类并归属到 ELF/PE 分节；截断时给出 `STRINGS_TRUNCATED` /
 `STRINGS_INPUT_TRUNCATED` 诊断，规模上限通过能力选项
 （`min_length`/`max_strings`/`max_hits_per_category`/`max_scan_bytes`/`classify`）
 控制。
@@ -114,9 +117,10 @@ low/medium/high/critical。三个内置规则
 `security.sensitive-string`、`security.hardcoded-url`、`security.encoded-payload`
 随规则引擎自动运行，缺失 `advanced.strings` 数据时静默跳过。
 
-风险评分需要四条上游全部成功：非 ELF 目标（或任一上游失败/跳过）会让
-`security.risk` 以 `DEPENDENCY_FAILED` 整体跳过，此时字符串事实仍会被规则引擎
-转成发现项，但**没有风险分档**——这是有意设计而非缺漏。调度器已支持
+风险评分需要四条上游全部成功：四条上游均支持 PE（`security.dynamic-loading`
+对 PE 导入 DLL 路径做检查），因此 PE 目标也能产出风险分档；若目标格式不受支持或任一上游
+失败/跳过，`security.risk` 仍会以 `DEPENDENCY_FAILED` 整体跳过，此时字符串事实仍会被
+规则引擎转成发现项，但**没有风险分档**。调度器已支持
 「仅用于排序的可选依赖（软依赖）」（`optional_requires`，`security.vulnerability`
 的污点链即按此实现）；若希望 `security.risk` 在缺上游时按空集降级评分，可把
 部分硬依赖改写为软依赖，当前实现仍保持硬依赖。
@@ -224,21 +228,21 @@ automation.harness
 
 ## 5. 当前实现状态
 
-**36/46 项能力已接入真实 Analyzer**，其余 10 项只有目录与命令外壳（调用返回
+**37/47 项能力已接入真实 Analyzer**，其余 10 项只有目录与命令外壳（调用返回
 `ANALYSIS_PLAN_ERROR`，退出码 3）。逐项清单见 [功能实现状态清单](feature-status.md)，
 可运行 `soinsight modules list` 现场核对。
 
 已实现：
 
 - 六大模块注册目录 `backend/src/soinsight/modules/`；
-- 46 项能力定义及命名空间校验；
+- 47 项能力定义及命名空间校验；
 - 软依赖（`optional_requires`）调度、软依赖缺席降级与按参与依赖分键的缓存；
 - 领域命令树；
 - `modules list/show`；
 - `scan --module-available basic,security` 对已注册能力进行展开（`--module` 为严格模式，模块内能力未全部实现时返回 `ANALYSIS_PLAN_ERROR`）；
 - 单目标与多目标能力到 Runtime 的路由（`scan` 接受多个路径与目录，`--include`/`--exclude` 过滤）；
 - 开发期旧扁平命令隐藏兼容别名；
-- **基础分析 13 项**：`basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`；
+- **基础分析 14 项**：`basic.file`、`basic.pe`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`；
 - **高级分析 8 项**：`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`；
 - **安全分析 5 项**：`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`；
 - **动态分析 5 项**（计划版，不执行目标）：`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`；

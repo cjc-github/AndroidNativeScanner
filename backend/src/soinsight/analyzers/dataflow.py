@@ -45,6 +45,7 @@ class BasicDataflowAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover intra-procedural use-def and reaching definitions.",
         requires=(),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

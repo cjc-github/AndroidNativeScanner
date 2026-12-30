@@ -95,11 +95,10 @@ function CapabilityMap({ modules }: { modules: CatalogModule[] }) {
   );
 }
 
-type SettingsTab = "style" | "prefs" | "env" | "caps";
+type SettingsTab = "style" | "env" | "caps";
 
 const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
   { key: "style", label: "界面风格" },
-  { key: "prefs", label: "当前偏好" },
   { key: "env", label: "运行环境" },
   { key: "caps", label: "分析能力" },
 ];
@@ -107,7 +106,6 @@ const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
 export function SettingsView() {
   const s = useConsole();
   const [tab, setTab] = useState<SettingsTab>("style");
-  const project = s.projects.filter((p) => p.id === s.currentProjectId)[0];
   const h = s.health;
 
   const moveTab = (delta: number) => {
@@ -174,33 +172,6 @@ export function SettingsView() {
             </select>
             <p className="hint" style={{ marginTop: 8 }}>
               默认风格为「清爽 SaaS」（第 3 项，快捷键 3）；同款深浅成对排列，快捷键 1-8 可快速切换。选择保存在本机浏览器，刷新与下次进入仍生效。
-            </p>
-          </div>
-        )}
-
-        {tab === "prefs" && (
-          <div
-            className="panel settings-panel"
-            id="settings-panel-prefs"
-            role="tabpanel"
-            aria-labelledby="settings-tab-prefs"
-          >
-            <h2>当前偏好</h2>
-            <KV
-              rows={[
-                ["分析模式", s.mode === "scan" ? "全量分析（全部已实现能力）" : "自定义分析项"],
-                ["已选能力", s.capabilities.length ? s.capabilities.join(", ") : "（未选择）"],
-                ["服务器路径", s.pathValue ? s.pathValue : "（未设置）"],
-                ["当前项目", project ? project.name : "（未选择）"],
-              ]}
-            />
-            <div className="row" style={{ marginTop: 12 }}>
-              <button type="button" className="small" onClick={s.clearPrefs}>
-                清除本地偏好
-              </button>
-            </div>
-            <p className="hint" style={{ marginTop: 8 }}>
-              清除后模式、已选能力与服务器路径会回到初始状态，分析结果与任务记录不受影响。
             </p>
           </div>
         )}

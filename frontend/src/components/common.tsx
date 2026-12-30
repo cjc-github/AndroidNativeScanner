@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { copyText, fmtCount, pageCount } from "../shared/format";
+import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { DEFAULT_PAGE_SIZE, copyText, fmtCount, pageCount } from "../shared/format";
 import { nextSort, type SortState } from "../shared/list";
 
 /* ---------- modal ---------- */
@@ -109,6 +109,57 @@ export function Modal({
         {children}
       </div>
     </div>
+  );
+}
+
+/* ---------- search input ---------- */
+
+export function SearchInput({
+  value,
+  onValueChange,
+  wrapperClassName,
+  className,
+  onKeyDown,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & {
+  value: string;
+  onValueChange: (value: string) => void;
+  wrapperClassName?: string;
+}) {
+  return (
+    <span
+      className={
+        "search-box" +
+        (value ? " has-value" : "") +
+        (wrapperClassName ? " " + wrapperClassName : "")
+      }
+    >
+      <input
+        {...rest}
+        type="search"
+        className={("search-input" + (className ? " " + className : "")).trim()}
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.preventDefault();
+            onValueChange("");
+          }
+          onKeyDown?.(e);
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          className="search-clear"
+          aria-label="清空搜索"
+          title="清空搜索（Esc）"
+          onClick={() => onValueChange("")}
+        >
+          ✕
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -238,17 +289,14 @@ export function Pager({
   page,
   total,
   label = "条",
-  pageSize = 10,
   onPage,
-  onPageSize,
 }: {
   page: number;
   total: number;
   label?: string;
-  pageSize?: number;
   onPage: (page: number) => void;
-  onPageSize?: (size: number) => void;
 }) {
+  const pageSize = DEFAULT_PAGE_SIZE;
   const pages = pageCount(total, pageSize);
   const from = total ? (page - 1) * pageSize + 1 : 0;
   const to = Math.min(total, page * pageSize);
@@ -256,9 +304,9 @@ export function Pager({
     <div className="pager">
       <span className="pg-info">
         共 {total} {label}
-        {pages > 1 ? " · " + from + "\u2013" + to + " · 第 " + page + " / " + pages + " 页" : ""}
+        {total > 0 ? " · " + from + "\u2013" + to + " · 第 " + page + " / " + pages + " 页" : ""}
       </span>
-      {pages > 1 && (
+      {total > 0 && (
         <span className="pg-pages">
           <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
             ‹ 上一页
@@ -268,22 +316,6 @@ export function Pager({
             下一页 ›
           </button>
         </span>
-      )}
-      {onPageSize && (
-        <label className="pg-size">
-          <span>每页</span>
-          <select
-            aria-label="每页显示条数"
-            value={pageSize}
-            onChange={(e) => onPageSize(Number(e.target.value))}
-          >
-            {[10, 20, 50].map((n) => (
-              <option key={n} value={n}>
-                {n} 条
-              </option>
-            ))}
-          </select>
-        </label>
       )}
     </div>
   );
@@ -392,6 +424,43 @@ export const PencilSvg = () => (
   >
     <path d="M12 20h9" />
     <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+export const EyeSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="14"
+    height="14"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+    <circle cx="12" cy="12" r="2.5" />
+  </svg>
+);
+
+export const TrashSvg = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="14"
+    height="14"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M3 6h18" />
+    <path d="M8 6V4h8v2" />
+    <path d="M19 6l-1 14H6L5 6" />
+    <path d="M10 11v5" />
+    <path d="M14 11v5" />
   </svg>
 );
 

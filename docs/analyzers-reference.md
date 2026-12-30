@@ -102,9 +102,11 @@ CFI/PAC 探测位）。
 ### 3.3 basic.symbols — Symbol 解析
 
 解析 `.symtab`/`.dynsym` 符号表，做 C++ demangle 与 JNI 签名解码，统计导出/
-导入/本地符号。
+导入/本地符号；PE 目标解析导出表/导入表并映射到同一结构（`format=pe`，
+`symbol_tables=pe.export / pe.import`，导入项带 `dll`/`ordinal`/`hint`/`thunk_rva`）。
 
-- kind：`collector`；requires：`[basic.elf]`；软依赖：无；default_enabled：是；cacheable：是
+- kind：`collector`；requires：`[basic.file]`；软依赖：`[basic.elf, basic.pe]`；default_enabled：是；cacheable：是
+- 支持格式：`elf`、`pe`
 - 选项：`demangle=True`、`jni_decode=True`、`include_data_symbols=False`、
   `max_functions=10000`
 - data 字段：`symbol_tables[]`、`stripped`、`counts{exported_functions,
@@ -113,7 +115,7 @@ CFI/PAC 探测位）。
   `namespace`/`short_name`/`parameters`/`return_type`/`bind`/`visibility`/
   `address`/`size`/`source`/`demangled`/`jni`）、`imports[]`（`name`/`kind`/
   `source`）、`unclassified_symbols[]`
-- 诊断码：`INVALID_ELF`、`NO_SYMBOL_TABLE`、`SYMBOLS_TRUNCATED`
+- 诊断码：`INVALID_ELF`、`INVALID_PE`、`NO_SYMBOL_TABLE`、`SYMBOLS_TRUNCATED`
 
 ### 3.4 basic.dwarf — DWARF 解析
 
@@ -374,12 +376,15 @@ CFI/PAC 探测位）。
 
 对 ELF 加固事实逐项判定并产出 7 条规则的 Finding：`executable-elf`、
 `executable-stack`、`missing-relro`、`partial-relro`、`missing-stack-canary`、
-`missing-cfi`、`missing-pac`（PAC 规则仅 AArch64 目标有意义）。
+`missing-cfi`、`missing-pac`（PAC 规则仅 AArch64 目标有意义）。PE 目标基于
+`basic.pe` 的 `security_flags` 产出 5 条规则：`pe-no-aslr`、`pe-no-dep`、
+`pe-no-cfg`、`pe-no-high-entropy-va`、`pe-unsigned`。
 
-- kind：`collector`；requires：`[basic.elf]`；软依赖：无；default_enabled：是；
+- kind：`collector`；requires：`[basic.file]`；软依赖：`[basic.elf, basic.pe]`；default_enabled：是；
   cacheable：是
+- 支持格式：`elf`、`pe`
 - 选项：无
-- data 字段：`hardening_summary{finding_count}`（Finding 本体在结果的
+- data 字段：`hardening_summary{finding_count}`、`platform`（`elf`/`pe`/`unknown`）（Finding 本体在结果的
   findings 列表，与 CLI 输出一致）
 - 诊断码：无
 
@@ -388,10 +393,12 @@ CFI/PAC 探测位）。
 按符号名匹配导入/导出的危险 API。归一化规则：先剥前导下划线再剥 `_chk`
 后缀（FORTIFY 变体 `__strcpy_chk` 归一到 `strcpy` 后匹配）；刻意排除
 `memcpy`/`memmove`/`memset`/`malloc`/`free`/`printf` 这类噪声过高的名字。
-内置 `DANGEROUS_APIS` 表共 **43 条、10 个类别**。
+内置 `DANGEROUS_APIS` 表共 **76 条、10 个类别**，覆盖 POSIX 与 Windows API
+（Windows 名称大小写不敏感匹配）。
 
 - kind：`detector`；requires：`[basic.symbols]`；软依赖：`[basic.callgraph]`；
   default_enabled：是；cacheable：是
+- 支持格式：`elf`、`pe`
 - 选项：`include_imports=True`、`include_exports=True`、`min_severity="info"`
 - Finding 形态：`rule_id=security.dangerous-api.<canonical>`、置信度恒为
   `HIGH`、`fingerprint=<canonical>:<usage>:<name>`；evidence 含
@@ -415,6 +422,7 @@ CFI/PAC 探测位）。
 - kind：`detector`；requires：`[security.dangerous-api]`；软依赖：
   `[basic.dataflow, basic.callgraph, basic.symbols]`（三者全部 SUCCESS 才启用
   污点链，否则仅输出链接级推断）；default_enabled：是；cacheable：是
+- 支持格式：`elf`、`pe`
 - 选项：无
 - data 字段：`vulnerability_count`、`taint_path_count`、`taint_sources[]`、
   `taint_sinks[]`、`parameter_controllable_count`、`vulnerability_patterns{}`、
@@ -424,19 +432,22 @@ CFI/PAC 探测位）。
 
 ### 5.4 security.dynamic-loading — 动态加载风险
 
-基于 `basic.dynamic` 的契约事实判定 7 条规则：`rpath`（严重度 MEDIUM/置信度
+ELF 基于 `basic.dynamic` 的契约事实判定 7 条规则：`rpath`（严重度 MEDIUM/置信度
 MEDIUM）、`relative-search-path`（HIGH/HIGH）、`world-writable-search-path`
 （HIGH/MEDIUM）、`textrel`（MEDIUM/HIGH）、`symbolic-binding`（MEDIUM/MEDIUM）、
-`interposition`（MEDIUM/MEDIUM）、`unversioned-dependency`（LOW/LOW）。
+`interposition`（MEDIUM/MEDIUM）、`unversioned-dependency`（LOW/LOW）。PE 目标基于
+`basic.pe` 导入表判定 `pe-relative-dll-path`（HIGH/HIGH）与
+`pe-untrusted-dll-path`（MEDIUM/MEDIUM）。
 
-- kind：`collector`；requires：`[basic.dynamic]`；软依赖：无；default_enabled：是；
+- kind：`collector`；requires：`[basic.file]`；软依赖：`[basic.dynamic, basic.pe]`；default_enabled：是；
   cacheable：是
+- 支持格式：`elf`、`pe`
 - 选项：无
 - data 字段：`needed[]`、`needed_count`、`rpath`、`runpath`、`search_path[]`、
-  `relative_path_entries[]`、`world_writable_entries[]`、`textrel`、
+  `relative_path_entries[]`、`world_writable_entries[]`（PE 含 `untrusted_dll_paths[]`）、`textrel`、
   `symbolic`、`interpose`、`bind_now`、`versioned_libraries[]`、
   `summary{finding_count}`
-- 诊断码：`NO_DYNAMIC_SECTION`（warning；目标无 `.dynamic` 段时仍成功返回空集）
+- 诊断码：`NO_DYNAMIC_SECTION`（warning；ELF 目标无 `.dynamic` 段时仍成功返回空集）
 
 ### 5.5 security.risk — 风险评分
 
@@ -655,7 +666,7 @@ executed"`）。目标选择：`target_name` 精确匹配，未给或未命中�
 | basic.elf | collector | basic.file | — | 是 |
 | basic.file | collector | — | — | 是 |
 | basic.jni | collector | basic.symbols | — | 是 |
-| basic.symbols | collector | basic.elf | — | 是 |
+| basic.symbols | collector | basic.file | basic.elf, basic.pe | 是 |
 | basic.types | collector | basic.elf, basic.dwarf | — | 是 |
 | basic.xref | collector | basic.disasm | — | 是 |
 | dynamic.arguments | collector | — | basic.symbols | 是 |
@@ -664,7 +675,7 @@ executed"`）。目标选择：`target_name` 精确匹配，未给或未命中�
 | dynamic.syscalls | collector | — | security.dangerous-api | 是 |
 | dynamic.trace | collector | basic.file | basic.symbols | 是 |
 | security.dangerous-api | detector | basic.symbols | basic.callgraph | 是 |
-| security.dynamic-loading | collector | basic.dynamic | — | 是 |
-| security.hardening | collector | basic.elf | — | 是 |
+| security.dynamic-loading | collector | basic.file | basic.dynamic, basic.pe | 是 |
+| security.hardening | collector | basic.file | basic.elf, basic.pe | 是 |
 | security.risk | transformer | security.hardening, security.dangerous-api, security.dynamic-loading, advanced.strings | — | 是 |
 | security.vulnerability | detector | security.dangerous-api | basic.dataflow, basic.callgraph, basic.symbols | 是 |

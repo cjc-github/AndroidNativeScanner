@@ -207,3 +207,63 @@ def test_security_hardening_accepts_full_relro(tmp_path):
     result = SecurityHardeningAnalyzer().analyze(context.target, context)
 
     assert {finding.rule_id for finding in result.findings} == set()
+
+def test_security_hardening_flags_missing_pe_mitigations(tmp_path):
+    context = _target_and_context(tmp_path, name="sample.dll")
+    context.add_result(
+        AnalysisResult(
+            analyzer_id="basic.pe",
+            analyzer_version="1.0.0",
+            status=AnalysisStatus.SUCCESS,
+            data={
+                "format": "PE32+",
+                "security_flags": {
+                    "aslr": False,
+                    "dep": False,
+                    "cfg": False,
+                    "high_entropy_va": False,
+                    "signed": False,
+                },
+            },
+        )
+    )
+
+    result = SecurityHardeningAnalyzer().analyze(context.target, context)
+
+    assert result.status == AnalysisStatus.SUCCESS
+    rule_ids = {finding.rule_id for finding in result.findings}
+    assert {
+        "security.hardening.pe-no-aslr",
+        "security.hardening.pe-no-dep",
+        "security.hardening.pe-no-cfg",
+        "security.hardening.pe-no-high-entropy-va",
+        "security.hardening.pe-unsigned",
+    } <= rule_ids
+    assert result.data["hardening_summary"]["finding_count"] == len(result.findings)
+
+
+def test_security_hardening_accepts_hardened_pe(tmp_path):
+    context = _target_and_context(tmp_path, name="sample.dll")
+    context.add_result(
+        AnalysisResult(
+            analyzer_id="basic.pe",
+            analyzer_version="1.0.0",
+            status=AnalysisStatus.SUCCESS,
+            data={
+                "format": "PE32+",
+                "security_flags": {
+                    "aslr": True,
+                    "dep": True,
+                    "cfg": True,
+                    "high_entropy_va": True,
+                    "signed": True,
+                },
+            },
+        )
+    )
+
+    result = SecurityHardeningAnalyzer().analyze(context.target, context)
+
+    assert result.status == AnalysisStatus.SUCCESS
+    assert result.findings == []
+    assert result.data["hardening_summary"]["finding_count"] == 0

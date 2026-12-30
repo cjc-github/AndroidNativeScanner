@@ -17,8 +17,8 @@ DOCS = ROOT / "docs"
 README = ROOT / "README.md"
 
 #: The numbers the documents must agree with.
-EXPECTED_IMPLEMENTED = 36
-EXPECTED_TOTAL = 46
+EXPECTED_IMPLEMENTED = 37
+EXPECTED_TOTAL = 47
 
 
 def _counts() -> tuple[int, int]:

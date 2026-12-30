@@ -38,6 +38,7 @@ class BasicDisasmAnalyzer(Analyzer):
             "list code regions."
         ),
         requires=(),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

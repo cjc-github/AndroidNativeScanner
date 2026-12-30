@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useConsole } from "../state";
-import { EmptyVal, Pager, SortTh } from "../components/common";
-import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { EmptyVal, Pager, PencilSvg, SearchInput, SortTh, TrashSvg } from "../components/common";
+import { DEFAULT_PAGE_SIZE, clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
 import { sortRows, type SortState } from "../shared/list";
 import type { Project } from "../shared/types";
 
@@ -78,59 +78,61 @@ function RowMenu({ project }: { project: Project }) {
   }, [open]);
 
   return (
-    <span className="menu-wrap" ref={wrapRef}>
+    <>
       <button
         type="button"
-        className="menu-dots"
-        aria-label={"更多操作：" + project.name}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="更多操作"
-        onClick={(e) => {
-          e.stopPropagation();
-          if (open) close();
-          else setOpen(true);
-        }}
+        className="icon-btn"
+        title="编辑项目"
+        aria-label={"编辑项目：" + project.name}
+        onClick={() => s.openEditModal("project", project)}
       >
-        ⋮
+        <PencilSvg />
       </button>
-      {open &&
-        createPortal(
-          <div
-            className="menu-pop open"
-            ref={popRef}
-            role="menu"
-            style={
-              pos
-                ? { left: pos.left, top: pos.top }
-                : { left: 0, top: 0, visibility: "hidden" }
-            }
-          >
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                close();
-                s.openEditModal("project", project);
-              }}
+      <span className="menu-wrap" ref={wrapRef}>
+        <button
+          type="button"
+          className="menu-dots"
+          aria-label={"更多操作：" + project.name}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title="更多操作"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (open) close();
+            else setOpen(true);
+          }}
+        >
+          ⋮
+        </button>
+        {open &&
+          createPortal(
+            <div
+              className="menu-pop open"
+              ref={popRef}
+              role="menu"
+              style={
+                pos
+                  ? { left: pos.left, top: pos.top }
+                  : { left: 0, top: 0, visibility: "hidden" }
+              }
             >
-              编辑项目…
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="danger"
-              onClick={() => {
-                close();
-                s.requestDeleteProject(project);
-              }}
-            >
-              删除项目…
-            </button>
-          </div>,
-          document.body
-        )}
-    </span>
+              <button
+                type="button"
+                role="menuitem"
+                className="danger"
+                onClick={() => {
+                  close();
+                  s.requestDeleteProject(project);
+                }}
+              >
+                <TrashSvg />
+                <span>删除项目…</span>
+              </button>
+            </div>,
+            document.body
+          )}
+      </span>
+    </>
   );
 }
 
@@ -152,8 +154,8 @@ export function ProjectsView() {
     created: (p) => Number(p.created_at) || 0,
     tasks: (p) => Number(p.task_count) || 0,
   });
-  const page = clampPage(s.projectPage, sorted.length, s.pageSize);
-  const rows = sorted.slice((page - 1) * s.pageSize, page * s.pageSize);
+  const page = clampPage(s.projectPage, sorted.length, DEFAULT_PAGE_SIZE);
+  const rows = sorted.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
 
   return (
     <section className="view active" data-view="config">
@@ -192,15 +194,14 @@ export function ProjectsView() {
             </div>
           </div>
           <div className="lh-actions">
-            <input
+            <SearchInput
               id="project-search"
-              className="search-input"
               aria-label="搜索项目名称或描述"
               placeholder="搜索项目名称或描述…"
               spellCheck={false}
               value={s.projectQuery}
-              onChange={(e) => {
-                s.setProjectQuery(e.target.value.trim().toLowerCase());
+              onValueChange={(value) => {
+                s.setProjectQuery(value.trim().toLowerCase());
                 s.setProjectPage(1);
               }}
             />
@@ -281,9 +282,7 @@ export function ProjectsView() {
               page={page}
               total={sorted.length}
               label="个项目"
-              pageSize={s.pageSize}
               onPage={s.setProjectPage}
-              onPageSize={s.setPageSize}
             />
           </>
         )}

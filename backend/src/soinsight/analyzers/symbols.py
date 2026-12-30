@@ -33,6 +33,9 @@ from ..infrastructure.elf import (
     demangle,
     parse_elf,
 )
+from ..infrastructure.formats import detect_file_format
+from ..infrastructure.pe import PeFormatError, parse_pe
+from .pe import pe_to_dict
 
 ANALYZER_ID = "basic.symbols"
 
@@ -57,12 +60,18 @@ class BasicSymbolsAnalyzer(Analyzer):
         id=ANALYZER_ID,
         name="Symbol Analyzer",
         version="1.0.0",
-        description="Enumerate exported symbols and recover function signatures.",
-        requires=("basic.elf",),
+        description=(
+            "Enumerate imported/exported symbols and recover function signatures."
+        ),
+        requires=("basic.file",),
+        optional_requires=("basic.elf", "basic.pe"),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
         options = _resolve_options(context)
+        if _target_format(target, context) == "pe":
+            return self._analyze_pe(target, options)
         diagnostics: list[Diagnostic] = []
         try:
             elf = parse_elf(target.real_path)
@@ -177,6 +186,118 @@ class BasicSymbolsAnalyzer(Analyzer):
         if options["include_data_symbols"]:
             data["data_symbols"] = exported_data
 
+        return AnalysisResult(
+            analyzer_id=ANALYZER_ID,
+            analyzer_version=self.metadata.version,
+            status=AnalysisStatus.SUCCESS,
+            data=data,
+            diagnostics=diagnostics,
+        )
+
+    def _analyze_pe(self, target: AnalysisTarget, options: dict) -> AnalysisResult:
+        """Adapt PE export/import tables to the shared symbol result shape."""
+        try:
+            pe_data = pe_to_dict(parse_pe(target.real_path))
+        except PeFormatError as exc:
+            return AnalysisResult(
+                analyzer_id=ANALYZER_ID,
+                analyzer_version=self.metadata.version,
+                status=AnalysisStatus.FAILED,
+                diagnostics=[
+                    Diagnostic(
+                        code="INVALID_PE",
+                        level=DiagnosticLevel.ERROR,
+                        message=str(exc),
+                        analyzer_id=ANALYZER_ID,
+                    )
+                ],
+            )
+
+        diagnostics: list[Diagnostic] = []
+        exports = ((pe_data.get("exports") or {}).get("functions") or [])
+        exported_functions: list[dict] = []
+        for item in exports:
+            name = item.get("name") or f"ordinal_{item.get('ordinal')}"
+            record = _pe_function_record(name, item.get("rva"), "pe.export")
+            if item.get("ordinal") is not None:
+                record["ordinal"] = item.get("ordinal")
+            forwarder = item.get("forwarder")
+            if forwarder:
+                record["signature"] = f"{name} -> {forwarder}"
+                record["forwarder"] = forwarder
+            exported_functions.append(record)
+
+        imports: list[dict] = []
+        seen_imports: set[str] = set()
+        for group in pe_data.get("imports") or []:
+            dll = str(group.get("dll") or "")
+            for fn in group.get("functions") or []:
+                name = fn.get("name") or f"ordinal_{fn.get('ordinal')}"
+                key = f"{dll.lower()}:{name.lower()}"
+                if key in seen_imports:
+                    continue
+                seen_imports.add(key)
+                imports.append(
+                    {
+                        "name": name,
+                        "kind": "function",
+                        "source": f"pe.import:{dll}" if dll else "pe.import",
+                        "dll": dll,
+                        "ordinal": fn.get("ordinal"),
+                        "hint": fn.get("hint"),
+                        "thunk_rva": fn.get("thunk_rva"),
+                    }
+                )
+
+        total_exports = len(exported_functions)
+        truncated = total_exports > options["max_functions"]
+        if truncated:
+            exported_functions = exported_functions[: options["max_functions"]]
+            diagnostics.append(
+                Diagnostic(
+                    code="SYMBOLS_TRUNCATED",
+                    level=DiagnosticLevel.WARNING,
+                    message=(
+                        f"Exported function list truncated to "
+                        f"{options['max_functions']} entries."
+                    ),
+                    analyzer_id=ANALYZER_ID,
+                )
+            )
+        if not exported_functions and not imports:
+            diagnostics.append(
+                Diagnostic(
+                    code="NO_SYMBOL_TABLE",
+                    level=DiagnosticLevel.WARNING,
+                    message="PE image has no imports or exports.",
+                    analyzer_id=ANALYZER_ID,
+                )
+            )
+
+        tables = []
+        if exported_functions:
+            tables.append("pe.export")
+        if imports:
+            tables.append("pe.import")
+        data = {
+            "format": "pe",
+            "symbol_tables": tables,
+            "stripped": not (exported_functions or imports),
+            "counts": {
+                "exported_functions": len(exported_functions),
+                "exported_data": 0,
+                "exported_unclassified": 0,
+                "imports": len(imports),
+                "local": 0,
+            },
+            "demangled_count": 0,
+            "jni_count": 0,
+            "functions": exported_functions,
+            "imports": imports,
+            "unclassified_symbols": [],
+        }
+        if options["include_data_symbols"]:
+            data["data_symbols"] = []
         return AnalysisResult(
             analyzer_id=ANALYZER_ID,
             analyzer_version=self.metadata.version,
@@ -348,3 +469,39 @@ def _import_record(symbol: Symbol) -> dict:
 
 def _table_name(symbol: Symbol) -> str:
     return symbol.table if symbol.table in (_DYNSYM, _SYMTAB) else _DYNSYM
+
+def _target_format(target: AnalysisTarget, context) -> str:
+    """Resolve the target format without forcing an ELF-only parse."""
+    file_result = context.optional("basic.file")
+    if file_result is not None and file_result.status == AnalysisStatus.SUCCESS:
+        fmt = (file_result.data or {}).get("format")
+        if fmt in ("elf", "pe"):
+            return fmt
+    file_type = getattr(target, "file_type", "unknown")
+    if file_type in ("elf", "pe"):
+        return file_type
+    try:
+        detected = detect_file_format(target.real_path)
+    except OSError:
+        detected = "unknown"
+    return "pe" if detected == "pe" else "elf"
+
+
+def _pe_function_record(name: str, rva: object, source: str) -> dict:
+    return {
+        "name": name,
+        "signature": name,
+        "language": "c",
+        "kind": "function",
+        "namespace": "",
+        "short_name": name,
+        "parameters": [],
+        "return_type": None,
+        "bind": "GLOBAL",
+        "visibility": "DEFAULT",
+        "address": str(rva) if rva else "",
+        "size": 0,
+        "source": source,
+        "demangled": None,
+        "jni": None,
+    }

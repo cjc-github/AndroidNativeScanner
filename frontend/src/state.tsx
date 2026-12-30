@@ -84,7 +84,6 @@ interface LatestState {
   exclude: string;
   pathValue: string;
   targetName: string;
-  taskName: string;
   taskDescription: string;
   running: boolean;
   cancelling: boolean;
@@ -106,8 +105,6 @@ interface ConsoleStore {
   tasks: Task[];
   tasksLoaded: boolean;
   presetsLoaded: boolean;
-  pageSize: number;
-  setPageSize: (size: number) => void;
   overview: Overview | null;
   catalogModules: CatalogModule[];
   catalogMeta: Record<string, CatalogMeta>;
@@ -120,7 +117,6 @@ interface ConsoleStore {
   historyPage: number;
   taskRunPage: number;
   subPage: SubPage | null;
-  subRun: Run | null;
   target: Target | null;
   mode: string;
   capabilities: string[];
@@ -128,7 +124,6 @@ interface ConsoleStore {
   exclude: string;
   pathValue: string;
   targetName: string;
-  taskName: string;
   taskDescription: string;
   wizardOpen: boolean;
   wizardStep: number;
@@ -174,10 +169,8 @@ interface ConsoleStore {
 
   openProjectDetail: (id: number) => void;
   openTaskDetail: (id: number) => void;
-  openRunPage: (run: Run) => void;
   backToProjects: () => void;
   backToProject: () => void;
-  backToTask: () => void;
   viewTaskRun: (runId: number) => Promise<void>;
 
   openProjectModal: () => void;
@@ -192,7 +185,6 @@ interface ConsoleStore {
   openTaskModal: () => void;
   closeTaskModal: () => void;
   setWizardStep: (step: number) => void;
-  setTaskName: (v: string) => void;
   setTaskDescription: (v: string) => void;
   setTargetName: (v: string) => void;
   setPathValue: (v: string) => void;
@@ -240,26 +232,12 @@ interface ConsoleStore {
   showNotice: (message: string) => void;
   showSuccess: (message: string) => void;
 
-  clearPrefs: () => void;
   setStyleName: (style: string) => void;
 }
 
 const ConsoleContext = createContext<ConsoleStore | null>(null);
 
-const PREFS_KEY = "soinsight.console.prefs.v1";
-const PAGE_SIZE_KEY = "soinsight.console.pageSize";
 const HEALTH_POLL_MS = 15000;
-
-function loadPrefs(): Record<string, unknown> | null {
-  try {
-    const raw = window.localStorage.getItem(PREFS_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    return data && typeof data === "object" ? data : null;
-  } catch {
-    return null;
-  }
-}
 
 function targetNameFromPath(value: string): string {
   return value.split(/[\\/]/).pop() || value;
@@ -276,15 +254,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [presetsLoaded, setPresetsLoaded] = useState(false);
-  const [pageSize, setPageSizeState] = useState(() => {
-    try {
-      const saved = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
-      if (saved === 10 || saved === 20 || saved === 50) return saved;
-    } catch {
-      /* 忽略 localStorage 不可用 */
-    }
-    return 10;
-  });
   const [overview, setOverview] = useState<Overview | null>(null);
   const [catalogModules, setCatalogModules] = useState<CatalogModule[]>([]);
   const [catalogMeta, setCatalogMeta] = useState<Record<string, CatalogMeta>>({});
@@ -298,7 +267,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [historyPage, setHistoryPage] = useState(1);
   const [taskRunPage, setTaskRunPage] = useState(1);
   const [subPage, setSubPage] = useState<SubPage | null>(null);
-  const [subRun, setSubRun] = useState<Run | null>(null);
 
   const [target, setTarget] = useState<Target | null>(null);
   const [mode, setMode] = useState("multi");
@@ -307,7 +275,18 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [exclude, setExclude] = useState("");
   const [pathValue, setPathValue] = useState("");
   const [targetName, setTargetName] = useState("");
-  const [taskName, setTaskName] = useState("");
+  const targetNameAutoRef = useRef(true);
+  const setTargetNameSafe = useCallback((value: string) => {
+    targetNameAutoRef.current = false;
+    setTargetName(value);
+  }, []);
+  const fillTargetNames = useCallback((defaultName: string) => {
+    const cur = latest.current;
+    if (!cur.targetName.trim() || targetNameAutoRef.current) {
+      targetNameAutoRef.current = true;
+      setTargetName(defaultName);
+    }
+  }, []);
   const [taskDescription, setTaskDescription] = useState("");
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState(1);
@@ -375,7 +354,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     exclude,
     pathValue,
     targetName,
-    taskName,
     taskDescription,
     running,
     cancelling,
@@ -395,8 +373,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const abortRef = useRef<AbortController | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
   const taskPollRef = useRef<number | null>(null);
-  const prefsClearedRef = useRef(false);
-  const [restored, setRestored] = useState(false);
 
   /* ---------- toasts ---------- */
 
@@ -536,7 +512,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       if (cur && !list.some((p) => p.id === cur)) {
         setCurrentProjectId(null);
         setSubPage(null);
-        setSubRun(null);
         if (latest.current.view === "project") {
           setViewState("config");
           syncUrl(viewPath("config"), true);
@@ -591,51 +566,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     [loadCatalog, loadProjects, loadPresets, loadSamples, loadOverview, showError]
   );
 
-  /* ---------- prefs & style ---------- */
-
-  useEffect(() => {
-    const prefs = loadPrefs();
-    if (prefs) {
-      if (prefs.mode === "scan") setMode("scan");
-      if (Array.isArray(prefs.capabilities)) {
-        setCapabilities(
-          (prefs.capabilities as unknown[]).filter(
-            (id): id is string => typeof id === "string" && !!id
-          )
-        );
-      }
-      if (prefs.currentProjectId) setCurrentProjectId(Number(prefs.currentProjectId));
-      if (typeof prefs.path === "string" && prefs.path) {
-        const savedPath = prefs.path;
-        setPathValue(savedPath);
-        setTarget({
-          kind: "path",
-          name: targetNameFromPath(savedPath),
-          size: null,
-          path: savedPath,
-        });
-        setTargetName((prev) => (prev.trim() ? prev : targetNameFromPath(savedPath)));
-      }
-    }
-    setRestored(true);
-  }, []);
-
-  useEffect(() => {
-    if (!restored || prefsClearedRef.current) return;
-    try {
-      window.localStorage.setItem(
-        PREFS_KEY,
-        JSON.stringify({
-          mode,
-          capabilities,
-          currentProjectId,
-          path: pathValue,
-        })
-      );
-    } catch {
-      /* quota / private mode */
-    }
-  }, [restored, mode, capabilities, currentProjectId, pathValue]);
+  /* ---------- style ---------- */
 
   useEffect(() => {
     const known = new Set(capPresets.map((p) => p.id));
@@ -654,22 +585,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     setStyleNameState(next);
-  }, []);
-
-  const setPageSize = useCallback((size: number) => {
-    const next = size === 10 || size === 20 || size === 50 ? size : 10;
-    try {
-      window.localStorage.setItem(PAGE_SIZE_KEY, String(next));
-    } catch {
-      /* ignore */
-    }
-    setPageSizeState(next);
-    setProjectPage(1);
-    setTaskPage(1);
-    setHistoryPage(1);
-    setTaskRunPage(1);
-    setOvProjectsPage(1);
-    setOvRecentPage(1);
   }, []);
 
   /* ---------- health polling ---------- */
@@ -738,7 +653,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setCurrentProjectId(id);
       setTaskPage(1);
       setSubPage(null);
-      setSubRun(null);
       closeTransientUi();
       setViewState("project");
       syncUrl("/project/" + id);
@@ -751,7 +665,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     async (id: number) => {
       closeTransientUi();
       setViewState("project");
-      setSubRun(null);
       setTaskRunPage(1);
       syncUrl("/task/" + id);
       setSubPage({ taskId: id, runs: [], loading: true });
@@ -775,83 +688,19 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     [closeTransientUi, fallbackToProject, showError, syncUrl]
   );
 
-  const openRunPage = useCallback(
-    (run: Run) => {
-      setSubRun(run);
-      syncUrl("/run/" + run.id);
-      window.scrollTo({ top: 0, behavior: "auto" });
-    },
-    [syncUrl]
-  );
-
-  const openRunById = useCallback(
-    async (runId: number) => {
-      closeTransientUi();
-      setViewState("project");
-      setSubRun(null);
-      setTaskRunPage(1);
-      setSubPage({ taskId: 0, runs: [], loading: true });
-      syncUrl("/run/" + runId);
-      try {
-        const data = await apiFetch("/api/task-runs/" + runId, { cache: "no-store" }).then(
-          readJson<{ run?: Run; error?: string }>
-        );
-        const run = data && data.run;
-        if (!run) throw new Error((data && data.error) || "实例不存在");
-        const taskData = await apiFetch("/api/tasks/" + run.task_id, { cache: "no-store" }).then(
-          readJson<{ task?: Task; error?: string }>
-        );
-        const task = taskData && taskData.task;
-        if (!task) throw new Error((taskData && taskData.error) || "任务不存在");
-        const runsData = await apiFetch("/api/tasks/" + run.task_id + "/runs", {
-          cache: "no-store",
-        }).then(readJson<{ runs?: Run[] }>);
-        setCurrentProjectId(task.project_id);
-        setSubPage({
-          taskId: run.task_id,
-          task,
-          runs: (runsData && runsData.runs) || [],
-          loading: false,
-        });
-        setSubRun(run);
-        window.scrollTo({ top: 0, behavior: "auto" });
-      } catch (err) {
-        setSubPage(null);
-        setSubRun(null);
-        showError(err && (err as Error).message ? (err as Error).message : String(err));
-        fallbackToProject();
-      }
-    },
-    [closeTransientUi, fallbackToProject, showError, syncUrl]
-  );
-
   const backToProjects = useCallback(() => {
     setViewState("config");
     setSubPage(null);
-    setSubRun(null);
     syncUrl(viewPath("config"));
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [syncUrl]);
 
   const backToProject = useCallback(() => {
     setSubPage(null);
-    setSubRun(null);
     const projectId = latest.current.currentProjectId;
     syncUrl(projectId ? "/project/" + projectId : viewPath("config"));
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [syncUrl]);
-
-  const backToTask = useCallback(() => {
-    setSubRun(null);
-    const taskId = subPage ? subPage.taskId : 0;
-    if (taskId) {
-      syncUrl("/task/" + taskId);
-    } else {
-      const projectId = latest.current.currentProjectId;
-      syncUrl(projectId ? "/project/" + projectId : viewPath("config"));
-    }
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [subPage, syncUrl]);
 
   const viewTaskRun = useCallback(
     async (runId: number) => {
@@ -904,12 +753,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       await openTaskDetail(route.id);
       return;
     }
-    if (route.kind === "run") {
-      await openRunById(route.id);
-      return;
-    }
     await viewTaskRun(route.id);
-  }, [closeTransientUi, openProjectDetail, openRunById, openTaskDetail, setView, viewTaskRun]);
+  }, [closeTransientUi, openProjectDetail, openTaskDetail, setView, viewTaskRun]);
 
   useEffect(() => {
     void applyRoute();
@@ -1031,7 +876,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
               setHistoryPage((p) => (p > 1 ? p - 1 : p));
               if (subPage && subPage.taskId === task.id) {
                 setSubPage(null);
-                setSubRun(null);
                 const projectId = latest.current.currentProjectId;
                 if (projectId) {
                   syncUrl("/project/" + projectId, true);
@@ -1069,47 +913,46 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     const sample = latest.current ? samples[index] : undefined;
     if (!sample) return;
     setTarget({ kind: "sample", name: sample.name, size: sample.size, path: sample.path });
-    setTargetName((prev) => (prev.trim() ? prev : sample.name));
-  }, [samples]);
+    fillTargetNames(sample.name);
+  }, [samples, fillTargetNames]);
 
   const useTypedPath = useCallback(() => {
     const value = latest.current.pathValue.trim();
     if (!value) return;
+    const defaultName = targetNameFromPath(value);
     setTarget({
       kind: "path",
-      name: targetNameFromPath(value),
+      name: defaultName,
       size: null,
       path: value,
     });
-    setTargetName((prev) => (prev.trim() ? prev : targetNameFromPath(value)));
-  }, []);
+    fillTargetNames(defaultName);
+  }, [fillTargetNames]);
 
   const setUploadTarget = useCallback((file: File) => {
     setTarget({ kind: "upload", name: file.name, size: file.size, file });
-    setTargetName((prev) => (prev.trim() ? prev : file.name));
-  }, []);
+    fillTargetNames(file.name);
+  }, [fillTargetNames]);
 
   const clearTarget = useCallback(() => {
     setTarget(null);
+    targetNameAutoRef.current = true;
     setTargetName("");
   }, []);
 
   /* ---------- capabilities ---------- */
 
   const toggleCapability = useCallback((id: string) => {
-    prefsClearedRef.current = false;
     setCapabilities((prev) =>
       prev.indexOf(id) >= 0 ? prev.filter((x) => x !== id) : [...prev, id]
     );
   }, []);
 
   const toggleScan = useCallback(() => {
-    prefsClearedRef.current = false;
     setMode((prev) => (prev === "scan" ? "multi" : "scan"));
   }, []);
 
   const toggleGroup = useCallback((key: string) => {
-    prefsClearedRef.current = false;
     const items = latest.current.capPresets.filter((p) => groupOf(p.id) === key);
     if (!items.length) return;
     const allSelected = items.every((p) => latest.current.capabilities.indexOf(p.id) >= 0);
@@ -1126,13 +969,11 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectAllCapabilities = useCallback(() => {
-    prefsClearedRef.current = false;
     setCapabilities(latest.current.capPresets.map((p) => p.id));
     setMode("multi");
   }, []);
 
   const clearCapabilities = useCallback(() => {
-    prefsClearedRef.current = false;
     setCapabilities([]);
     setMode("multi");
   }, []);
@@ -1148,7 +989,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const applySelectedPreset = useCallback(() => {
     const preset = selectedPreset();
     if (!preset) return;
-    prefsClearedRef.current = false;
     const known = latest.current.capPresets.map((p) => p.id);
     const usable = (preset.capabilities || []).filter((id) => known.indexOf(id) >= 0);
     setMode(preset.mode === "scan" ? "scan" : "multi");
@@ -1330,6 +1170,10 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const runAnalysis = useCallback(async () => {
     const cur = latest.current;
     if (cur.running || !cur.target) return;
+    if (!cur.targetName.trim()) {
+      showError("请填写目标名称");
+      return;
+    }
     if (cur.mode !== "scan" && !cur.capabilities.length) return;
     if (!cur.currentProjectId) {
       showError("请先进入某个项目的详情页，再创建任务");
@@ -1364,7 +1208,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     const params = new URLSearchParams();
     params.set("mode", cur.mode);
     params.set("project_id", String(cur.currentProjectId));
-    params.set("task_name", cur.taskName.trim() || cur.targetName.trim() || "");
+    params.set("task_name", cur.targetName.trim());
     params.set("task_description", cur.taskDescription.trim());
     if (cur.mode === "scan") params.set("modules", "basic,advanced,security");
     else params.set("capabilities", cur.capabilities.join(","));
@@ -1399,7 +1243,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       setResponse(data);
       const projectName = project ? project.name : "";
       setSummaryProjectName(projectName);
-      setSummaryTaskName(cur.taskName.trim() || cur.targetName.trim() || "");
+      setSummaryTaskName(cur.targetName.trim());
       setCurrentRun(null);
       setEmptyState(null);
       setActiveTabState("summary");
@@ -1513,7 +1357,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             if (!data || !data.ok) throw new Error((data && data.error) || "删除实例失败");
             showSuccess("实例已删除");
             const sub = subPage;
-            setSubRun(null);
             if (sub) await openTaskDetail(sub.taskId);
           } catch (err) {
             showError(err && (err as Error).message ? (err as Error).message : String(err));
@@ -1523,37 +1366,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     },
     [openConfirm, openTaskDetail, showError, showSuccess, subPage]
   );
-
-  /* ---------- prefs ---------- */
-
-  const clearPrefs = useCallback(() => {
-    openConfirm(
-      "清除本地偏好",
-      "分析模式、已选能力、服务器路径与当前项目选择都会回到初始状态；已保存的项目、任务与分析结果不受影响。",
-      () => {
-        prefsClearedRef.current = true;
-        setMode("multi");
-        setCapabilities([]);
-        setCurrentProjectId(null);
-        setInclude("");
-        setExclude("");
-        setPathValue("");
-        setTarget(null);
-        setTargetName("");
-        if (latest.current.view === "project") {
-          setViewState("config");
-          syncUrl(viewPath("config"), true);
-        }
-        try {
-          window.localStorage.removeItem(PREFS_KEY);
-        } catch {
-          /* private mode */
-        }
-        showSuccess("本地偏好已清除");
-      },
-      "清除"
-    );
-  }, [openConfirm, showSuccess, syncUrl]);
 
   const setActiveTab = useCallback((tab: string) => setActiveTabState(tab), []);
 
@@ -1568,8 +1380,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     tasks,
     tasksLoaded,
     presetsLoaded,
-    pageSize,
-    setPageSize,
     overview,
     catalogModules,
     catalogMeta,
@@ -1582,7 +1392,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     historyPage,
     taskRunPage,
     subPage,
-    subRun,
     target,
     mode,
     capabilities,
@@ -1590,7 +1399,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     exclude,
     pathValue,
     targetName,
-    taskName,
     taskDescription,
     wizardOpen,
     wizardStep,
@@ -1634,10 +1442,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setOvRecentPage,
     openProjectDetail,
     openTaskDetail,
-    openRunPage,
     backToProjects,
     backToProject,
-    backToTask,
     viewTaskRun,
     openProjectModal: () => setProjectModalOpen(true),
     closeProjectModal: () => setProjectModalOpen(false),
@@ -1650,9 +1456,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     openTaskModal,
     closeTaskModal,
     setWizardStep,
-    setTaskName,
     setTaskDescription,
-    setTargetName,
+    setTargetName: setTargetNameSafe,
     setPathValue,
     setInclude,
     setExclude,
@@ -1687,7 +1492,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     showError,
     showNotice,
     showSuccess,
-    clearPrefs,
     setStyleName,
   };
 

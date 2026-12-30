@@ -12,6 +12,7 @@ from ..core.models import (
 )
 from ..infrastructure.elf import ElfFormatError, parse_elf
 from ..infrastructure.formats import scan
+from ..infrastructure.pe import PeFormatError, parse_pe
 
 ANALYZER_ID = "advanced.file-format"
 
@@ -137,15 +138,25 @@ def _hit_dict(hit, section: str | None) -> dict:
 
 
 def _section_ranges(path):
-    """Map every section's file range when the target is an ELF image."""
+    """Map every section's file range when the target is ELF or PE."""
     try:
         elf = parse_elf(path)
     except (ElfFormatError, OSError):
+        elf = None
+    if elf is not None:
+        return tuple(
+            (section.offset, section.offset + section.size, section.name)
+            for section in elf.sections
+            if section.size > 0
+        )
+    try:
+        image = parse_pe(path)
+    except (PeFormatError, OSError):
         return ()
     return tuple(
-        (section.offset, section.offset + section.size, section.name)
-        for section in elf.sections
-        if section.size > 0
+        (section.raw_pointer, section.raw_pointer + section.raw_size, section.name)
+        for section in image.sections
+        if section.raw_size > 0
     )
 
 

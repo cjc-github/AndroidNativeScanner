@@ -1,16 +1,16 @@
 # 未完成分析能力与技术债
 
-**快照日期：2026-12-22**（与 `feature-status.md`、`project-status.md` 同口径核实）
+**快照日期：2026-12-29**（与 `feature-status.md`、`project-status.md` 同口径核实）
 
-本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 36/46 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
+本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 37/47 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
 
-统计（格式：外壳数/总数）：`basic` 0/13、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 2/7 —— 共 **10/46** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
+统计（格式：外壳数/总数）：`basic` 0/14、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 2/7 —— 共 **10/47** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
 
 ---
 
 ## 1. 基础分析（basic，0 项外壳）
 
-`basic` 十三项能力全部已实现：`basic.file`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`/`basic.jni`。反汇编族（disasm → cfg → callgraph → dataflow/xref）与动态链接事实已补齐，`security.dangerous-api`/`security.vulnerability` 的调用点证据接入见 §3。
+`basic` 十四项能力全部已实现：`basic.file`/`basic.pe`/`basic.elf`/`basic.symbols`/`basic.dwarf`/`basic.types`/`basic.cpp`/`basic.disasm`/`basic.cfg`/`basic.callgraph`/`basic.dataflow`/`basic.dynamic`/`basic.xref`/`basic.jni`。反汇编族（disasm → cfg → callgraph → dataflow/xref）、动态链接事实与 PE/DLL 结构解析已补齐，`security.dangerous-api`/`security.vulnerability` 的调用点证据接入见 §3。
 
 ---
 

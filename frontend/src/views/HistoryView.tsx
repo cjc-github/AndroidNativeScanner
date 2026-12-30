@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useConsole } from "../state";
-import { EmptyVal, Pager, SortTh, StatusIconText } from "../components/common";
-import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { EmptyVal, EyeSvg, Pager, SearchInput, SortTh, StatusIconText, TrashSvg } from "../components/common";
+import { DEFAULT_PAGE_SIZE, clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
 import { sortRows, type SortState } from "../shared/list";
 import type { Task } from "../shared/types";
 
@@ -43,8 +43,8 @@ export function HistoryView() {
     runs: (t) => Number(t.run_count) || 0,
     status: (t) => statusBucket(t),
   });
-  const page = clampPage(s.historyPage, sorted.length, s.pageSize);
-  const rows = sorted.slice((page - 1) * s.pageSize, page * s.pageSize);
+  const page = clampPage(s.historyPage, sorted.length, DEFAULT_PAGE_SIZE);
+  const rows = sorted.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
 
   return (
     <section className="view active" data-view="history">
@@ -57,15 +57,14 @@ export function HistoryView() {
             </div>
           </div>
           <div className="lh-actions">
-            <input
+            <SearchInput
               id="task-search"
-              className="search-input"
               aria-label="搜索任务名称、目标或所属项目"
               placeholder="搜索任务 / 目标 / 项目…"
               spellCheck={false}
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+              onValueChange={(value) => {
+                setQuery(value);
                 s.setHistoryPage(1);
               }}
             />
@@ -147,17 +146,21 @@ export function HistoryView() {
                         <div className="row-actions">
                           <button
                             type="button"
-                            className="small"
+                            className="icon-btn"
+                            title="查看"
+                            aria-label="查看"
                             onClick={() => void s.openTaskDetail(Number(t.id))}
                           >
-                            查看
+                            <EyeSvg />
                           </button>
                           <button
                             type="button"
-                            className="small danger-btn"
+                            className="icon-btn danger-btn"
+                            title="删除"
+                            aria-label="删除"
                             onClick={() => s.requestDeleteTask(t)}
                           >
-                            删除
+                            <TrashSvg />
                           </button>
                         </div>
                       </td>
@@ -170,9 +173,7 @@ export function HistoryView() {
               page={page}
               total={sorted.length}
               label="个任务"
-              pageSize={s.pageSize}
               onPage={s.setHistoryPage}
-              onPageSize={s.setPageSize}
             />
           </>
         )}

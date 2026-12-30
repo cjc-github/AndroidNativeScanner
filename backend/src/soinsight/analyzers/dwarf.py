@@ -41,6 +41,7 @@ class BasicDwarfAnalyzer(Analyzer):
         version="1.0.0",
         description="Parse debug information for functions and parameters.",
         requires=("basic.elf",),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

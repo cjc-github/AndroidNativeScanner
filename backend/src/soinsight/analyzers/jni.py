@@ -42,6 +42,7 @@ class BasicJniAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover the JNI registration table, static and dynamic.",
         requires=("basic.symbols",),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

@@ -44,7 +44,7 @@ def test_readme_lists_every_capability_with_the_right_checkbox():
     implemented, unimplemented = _registered_capabilities()
     text = README.read_text(encoding="utf-8")
 
-    assert len(implemented) + len(unimplemented) == 46
+    assert len(implemented) + len(unimplemented) == 47
 
     for capability in implemented:
         assert f"- [x] `{capability}`" in text, (
@@ -81,13 +81,13 @@ def test_the_summary_table_adds_up():
     total = sum(int(count) for count, _ in rows)
     done = sum(int(count) for _, count in rows)
 
-    assert total == 46
-    assert done == 36
+    assert total == 47
+    assert done == 37
 
 
 def test_the_header_snapshot_matches_the_table():
     text = README.read_text(encoding="utf-8")
 
-    assert "已实现 36/46" in text
+    assert "已实现 37/47" in text
     for stale in ("已实现 30/46", "16/46"):
         assert stale not in text, f"README 仍含过期数字: {stale}"

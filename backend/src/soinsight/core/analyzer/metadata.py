@@ -24,3 +24,11 @@ class AnalyzerMetadata:
     default_enabled: bool = True
     cacheable: bool = True
     timeout_seconds: int = 60
+    supported_formats: tuple[str, ...] = ()
+    """Input formats this analyzer can process (``elf`` / ``pe``).
+
+    An empty tuple means the analyzer is format-agnostic (raw bytes, strings,
+    generic file properties). The planner filters analyzers whose list does
+    not contain the resolved target format so an ELF-only analyzer never
+    cascades ``INVALID_ELF`` errors on a PE/DLL target (and vice versa).
+    """

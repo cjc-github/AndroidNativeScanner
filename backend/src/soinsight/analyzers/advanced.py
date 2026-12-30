@@ -11,6 +11,7 @@ from ..core.models import (
     DiagnosticLevel,
 )
 from ..infrastructure.elf import ElfFormatError, parse_elf
+from ..infrastructure.pe import PeFormatError, parse_pe
 from ..infrastructure.strings import extract_strings
 from ..infrastructure.strings.classify import _BASE64_MAX_BYTES, classify_string
 
@@ -62,13 +63,13 @@ class AdvancedStringsAnalyzer(Analyzer):
                 )
             )
 
-        elf = _optional_elf(target.real_path)
+        sections = _optional_sections(target.real_path)
         extraction = extract_strings(
             blob, min_length=options["min_length"]
         )
 
         strings, strings_truncated = _string_records(
-            extraction.entries, elf, options["max_strings"]
+            extraction.entries, sections, options["max_strings"]
         )
         if strings_truncated:
             diagnostics.append(
@@ -84,7 +85,7 @@ class AdvancedStringsAnalyzer(Analyzer):
             )
 
         classified = _classify_facts(
-            extraction.entries, elf, options
+            extraction.entries, sections, options
         )
 
         return AnalysisResult(
@@ -172,45 +173,54 @@ def _read_head(path, max_scan_bytes: int) -> tuple[bytes, bool]:
     return blob, bool(more)
 
 
-def _optional_elf(path):
-    """Parse the image for section attribution; non-ELF targets have none."""
+def _optional_sections(path):
+    """Return ``(start, end, name)`` ranges for ELF or PE sections, else ()."""
     try:
-        return parse_elf(path)
-    except ElfFormatError:
+        elf = parse_elf(path)
+    except (ElfFormatError, OSError):
+        elf = None
+    if elf is not None:
+        return tuple(
+            (section.offset, section.offset + section.size, section.name)
+            for section in elf.sections
+            if section.size > 0
+        )
+    try:
+        image = parse_pe(path)
+    except (PeFormatError, OSError):
+        return ()
+    return tuple(
+        (section.raw_pointer, section.raw_pointer + section.raw_size, section.name)
+        for section in image.sections
+        if section.raw_size > 0
+    )
+
+
+def _section_of(sections, offset: int) -> str | None:
+    """Name the section that contains the byte offset."""
+    if not sections:
         return None
+    for start, end, name in sections:
+        if start <= offset < end:
+            return name or None
+    return None
 
 
-def _section_of(elf, offset: int) -> str | None:
-    """Name the section that contains the byte offset, preferring loaded ones."""
-    if elf is None:
-        return None
-    allocated = None
-    for section in elf.sections:
-        if section.size <= 0:
-            continue
-        if section.offset <= offset < section.offset + section.size:
-            if section.flags & 0x2:
-                return section.name
-            if allocated is None:
-                allocated = section.name
-    return allocated
-
-
-def _string_records(entries, elf, max_strings: int) -> tuple[list[dict], bool]:
+def _string_records(entries, sections, max_strings: int) -> tuple[list[dict], bool]:
     truncated = len(entries) > max_strings
     records = [
         {
             "value": entry.value,
             "offset": hex(entry.offset),
             "occurrences": entry.occurrences,
-            "section": _section_of(elf, entry.offset),
+            "section": _section_of(sections, entry.offset),
         }
         for entry in entries[:max_strings]
     ]
     return records, truncated
 
 
-def _classify_facts(entries, elf, options: dict) -> dict[str, dict]:
+def _classify_facts(entries, sections, options: dict) -> dict[str, dict]:
     """Build per-category fact groups with totals independent of hit limits."""
     totals = {category: 0 for category in _CATEGORIES}
     hits: dict[str, list[dict]] = {category: [] for category in _CATEGORIES}
@@ -226,7 +236,7 @@ def _classify_facts(entries, elf, options: dict) -> dict[str, dict]:
                 hit = {
                     "value": fact.value,
                     "offset": hex(entry.offset),
-                    "section": _section_of(elf, entry.offset),
+                    "section": _section_of(sections, entry.offset),
                 }
                 if fact.category == "sensitive":
                     hit["label"] = fact.label

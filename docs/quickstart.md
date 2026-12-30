@@ -167,7 +167,7 @@ npm run dev      # 本地开发，/api 代理到 127.0.0.1:8791
 
 ## 注意事项
 
-- 六大模块共 46 项能力；架构上，ELF 解析覆盖 17 种 e_machine，指令解码覆盖 x86/x86-64/ARM/AArch64/MIPS/PowerPC/RISC-V/S390/SPARC/SuperH/68K（32 位 ARM 支持 Thumb），交叉引用的引用解析覆盖 x86/ARM/AArch64。已实现 **36/46** 项：`basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`、`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`、`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`；未实现的（AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）调用会返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
+- 六大模块共 47 项能力；架构上，ELF 解析覆盖 17 种 e_machine，PE/COFF 解析支持 PE32/PE32+，指令解码覆盖 x86/x86-64/ARM/AArch64/MIPS/PowerPC/RISC-V/S390/SPARC/SuperH/68K（32 位 ARM 支持 Thumb），交叉引用的引用解析覆盖 x86/ARM/AArch64。已实现 **37/47** 项：`basic.file`、`basic.pe`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`、`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`、`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`；未实现的（AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）调用会返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 - `--module` 是严格展开（要求模块内能力全部已实现），日常请用 `--module-available`。
 - V1 旧入口仍可用：`python3 backend/main.py libfoo.so`。
 
@@ -238,6 +238,6 @@ soinsight diff old.so new.so --format json
 ## 更多文档
 
 - 原详细使用文档（快速开始/使用手册/命令参考/YAML 配置）：`docs/archive/`
-- 模块体系与 46 项能力清单：`docs/module-system.md`
+- 模块体系与 47 项能力清单：`docs/module-system.md`
 - 项目状态与路线图：`docs/project-status.md`
 - 设计与扩展开发：`docs/design/design_v2.0.md`、`docs/extension-development.md`

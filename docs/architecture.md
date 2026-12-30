@@ -229,7 +229,7 @@ Scheduler 产生 `success`、`failed`、`skipped`、`timeout`、`cancelled`、`c
 | 扩展点 | 用途 | 当前状态 |
 |---|---|---|
 | Module Catalog | 产品模块与能力发现 | 已实现六大模块 |
-| Analyzer | 提取/转换事实 | SDK 可用；已注册 36 个内置 Analyzer（basic 13 / advanced 8 / security 5 / dynamic 5 / automation 5，明细见 [功能实现状态清单](feature-status.md)） |
+| Analyzer | 提取/转换事实 | SDK 可用；已注册 37 个内置 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，明细见 [功能实现状态清单](feature-status.md)） |
 | Rule | 从事实形成 Finding | SDK 和 Runtime 可用；内置三条安全规则（`security.sensitive-string` / `security.hardcoded-url` / `security.encoded-payload`） |
 | Profile | 组合能力 | Registry 可用，内置 `quick`/`security` |
 | Renderer | 输出格式 | Text/JSON/Markdown/HTML/SARIF 已实现 |

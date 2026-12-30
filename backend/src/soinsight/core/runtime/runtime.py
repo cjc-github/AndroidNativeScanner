@@ -1,10 +1,18 @@
 """Top-level analysis runtime."""
 
+from dataclasses import replace
 from time import perf_counter
 from uuid import uuid4
 
+from ...infrastructure.formats import detect_file_format
 from ..analyzer import AnalysisContext, AnalyzerRegistry, CancellationToken
-from ..models import AnalysisStatus, AnalysisTarget, ScanResult
+from ..models import (
+    AnalysisStatus,
+    AnalysisTarget,
+    Diagnostic,
+    DiagnosticLevel,
+    ScanResult,
+)
 from ..rules import RuleEngine
 from .aggregator import ResultAggregator
 from .cache import RuntimeCache
@@ -44,13 +52,40 @@ class AnalysisRuntime:
         observer: ProgressObserver | None = None,
         cancellation: CancellationToken | None = None,
     ) -> ScanResult:
-        plan = self.planner.build(analyzer_ids, self.registry)
+        target_format = getattr(target, "file_type", "unknown")
+        if target_format in ("", "unknown"):
+            real_path = getattr(target, "real_path", None)
+            if real_path is None and not hasattr(target, "file_type"):
+                real_path = target
+            target_format = detect_file_format(real_path)
+            if target_format != "unknown" and hasattr(target, "file_type"):
+                target = replace(target, file_type=target_format)
+        plan = self.planner.build(
+            analyzer_ids, self.registry, target_format=target_format
+        )
         context = AnalysisContext(
             run_id=str(uuid4()),
             target=target,
             config=config,
             cancellation=cancellation or CancellationToken(),
         )
+        if not plan.resolved and plan.requested:
+            context.diagnostics.append(
+                Diagnostic(
+                    code="UNSUPPORTED_TARGET_FORMAT",
+                    level=DiagnosticLevel.WARNING,
+                    message=(
+                        "No requested analyzer supports target format "
+                        f"'{target_format or 'unknown'}': "
+                        + ", ".join(plan.requested)
+                    ),
+                    details={
+                        "format": target_format or "unknown",
+                        "requested": list(plan.requested),
+                        "skipped": list(plan.skipped_unsupported),
+                    },
+                )
+            )
         started = perf_counter()
         emit(
             observer,

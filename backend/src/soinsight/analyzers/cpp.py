@@ -57,6 +57,7 @@ class BasicCppAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover C++ classes, inheritance and vtables.",
         requires=("basic.elf", "basic.dwarf", "basic.types"),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

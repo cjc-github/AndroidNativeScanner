@@ -57,6 +57,7 @@ class BasicXrefAnalyzer(Analyzer):
             "Resolve instruction operands to the string literals they point at."
         ),
         requires=("basic.disasm",),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

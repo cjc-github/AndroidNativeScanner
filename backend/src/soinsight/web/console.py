@@ -114,7 +114,7 @@ MAX_UPLOAD_BYTES = 128 * 1024 * 1024
 # a client advertised but is not sending (keeps one worker free per request).
 _BODY_READ_TIMEOUT = 60.0
 _BODY_READ_CHUNK = 1 << 20
-SAMPLE_SUFFIXES = {".so", ".elf", ".o", ".dylib"}
+SAMPLE_SUFFIXES = {".so", ".elf", ".o", ".dylib", ".dll", ".exe", ".sys"}
 
 ANALYSIS_TIMEOUT = 180
 _ANALYSIS_LOCK = threading.Lock()
@@ -143,6 +143,7 @@ PRESETS_DIR = Path(
 # 即 backend/.soinsight/state.json，不随仓库分发），结果载荷另存 .soinsight/results/。
 STATE_FILENAME = "state.json"
 RESULTS_DIRNAME = "results"
+UPLOADS_DIRNAME = "uploads"
 MAX_PRESETS_KEPT = 200
 MAX_PROJECT_VERSION_LEN = 10
 _PRESET_NAME_RE = re.compile(r"^[\w][\w .\-]{0,59}$")
@@ -219,6 +220,82 @@ def _state_path() -> Path:
 
 def _results_dir() -> Path:
     return _state_path().parent / RESULTS_DIRNAME
+
+
+def _uploads_dir() -> Path:
+    """Persistent storage for uploaded targets so tasks can be re-run."""
+    return _state_path().parent / UPLOADS_DIRNAME
+
+
+_PENDING_UPLOADS_LOCK = threading.Lock()
+_PENDING_UPLOADS: set[str] = set()
+
+
+def _normalize_path_key(value: str | Path) -> str:
+    try:
+        return os.path.normcase(str(Path(value).resolve()))
+    except OSError:
+        return os.path.normcase(str(value))
+
+
+def _register_pending_upload(path: Path) -> None:
+    with _PENDING_UPLOADS_LOCK:
+        _PENDING_UPLOADS.add(_normalize_path_key(path))
+
+
+def _clear_pending_upload(path: str | Path | None) -> None:
+    if not path:
+        return
+    with _PENDING_UPLOADS_LOCK:
+        _PENDING_UPLOADS.discard(_normalize_path_key(path))
+
+
+def _remove_upload_file(path_str: str | None) -> None:
+    """Remove a stored upload, but only if it lives inside the uploads dir."""
+    if not path_str:
+        return
+    try:
+        target = Path(path_str).resolve()
+        target.relative_to(_uploads_dir().resolve())
+    except (OSError, ValueError):
+        return
+    try:
+        target.unlink()
+    except OSError:
+        pass
+
+
+def _prune_uploads() -> None:
+    """Delete stored uploads no longer referenced by any task or in-flight job."""
+    root = _uploads_dir()
+    try:
+        files = [item for item in root.iterdir() if item.is_file()]
+    except OSError:
+        return
+    if not files:
+        return
+    referenced: set[str] = set()
+    with _STATE_LOCK:
+        state = _state()
+        for task in state.get("tasks", []):
+            ref = task.get("target_path")
+            if ref:
+                referenced.add(_normalize_path_key(ref))
+    with _JOBS_LOCK:
+        for job in _JOBS.values():
+            if not job.get("done"):
+                ref = job.get("target")
+                if ref:
+                    referenced.add(_normalize_path_key(ref))
+    with _PENDING_UPLOADS_LOCK:
+        referenced.update(_PENDING_UPLOADS)
+    for item in files:
+        if _normalize_path_key(item) in referenced:
+            continue
+        try:
+            item.unlink()
+        except OSError:
+            pass
 
 
 def _empty_state() -> dict:
@@ -533,6 +610,7 @@ def _delete_project(project_id: int) -> bool:
         _save_state()
     for run_id in run_ids:
         _delete_run_result(run_id)
+    _prune_uploads()
     return True
 
 
@@ -758,7 +836,8 @@ def _create_task(
         view["run_count"] = sum(
             1 for item in state["runs"] if item.get("task_id") == task["id"]
         )
-        return view
+    _prune_uploads()
+    return view
 
 
 def _create_running_run(task_id: int) -> dict | None:
@@ -868,6 +947,7 @@ def _delete_task(task_id: int) -> bool:
         _save_state()
     for run_id in run_ids:
         _delete_run_result(run_id)
+    _prune_uploads()
     return True
 
 
@@ -1767,6 +1847,20 @@ def _persist_job_task(job: dict) -> None:
     )
     if task:
         job["task"] = task
+    else:
+        _remove_upload_file(job.get("target"))
+    _clear_pending_upload(job.get("target"))
+
+
+def _finalize_job(job: dict, target: Path) -> None:
+    """Persist the task, release the upload, and clear pending-upload state."""
+    _persist_job_task(job)
+    if job.get("cleanup_target"):
+        try:
+            target.unlink()
+        except OSError:
+            pass
+    _clear_pending_upload(job.get("target"))
 
 
 def _job_worker(job: dict, target: Path) -> None:
@@ -1780,9 +1874,11 @@ def _job_worker(job: dict, target: Path) -> None:
         _job_log(job, f"目标: {target.name}（{target.stat().st_size} 字节）")
     except OSError as exc:
         _finish_job(job, error=f"目标文件不可读: {exc}")
+        _finalize_job(job, target)
         return
     if not _ANALYSIS_LOCK.acquire(timeout=10):
         _finish_job(job, error="已有分析在占用执行槽位，且等待超时")
+        _finalize_job(job, target)
         return
     _set_job_state(job, "running")
     process = None
@@ -1882,12 +1978,7 @@ def _job_worker(job: dict, target: Path) -> None:
                 except OSError:
                     pass
         _ANALYSIS_LOCK.release()
-        _persist_job_task(job)
-        if job.get("cleanup_target"):
-            try:
-                target.unlink()
-            except OSError:
-                pass
+        _finalize_job(job, target)
 
 
 CONTENT_TYPES = {
@@ -2771,6 +2862,8 @@ class Handler(BaseHTTPRequestHandler):
 
         temp_path: str | None = None
         display_name = ""
+        persisted_upload = False
+        keep_upload = False
         try:
             target: Path
             extra_targets: tuple[Path, ...] = ()
@@ -2826,12 +2919,22 @@ class Handler(BaseHTTPRequestHandler):
                 suffix = Path(filename).suffix
                 if not re.fullmatch(r"\.[A-Za-z0-9]{1,8}", suffix):
                     suffix = ".so"
-                handle, temp_path = tempfile.mkstemp(
-                    prefix="soinsight-upload-", suffix=suffix
-                )
+                if project_id is not None:
+                    upload_dir = _uploads_dir()
+                    upload_dir.mkdir(parents=True, exist_ok=True)
+                    handle, temp_path = tempfile.mkstemp(
+                        prefix="upload-", suffix=suffix, dir=str(upload_dir)
+                    )
+                    persisted_upload = True
+                else:
+                    handle, temp_path = tempfile.mkstemp(
+                        prefix="soinsight-upload-", suffix=suffix
+                    )
                 with os.fdopen(handle, "wb") as stream:
                     stream.write(body)
-                target = Path(temp_path)
+                target = Path(temp_path).resolve() if persisted_upload else Path(temp_path)
+                if persisted_upload:
+                    _register_pending_upload(target)
                 display_name = filename
 
             if not is_job and mode not in ("single", "scan", "multi"):
@@ -2885,7 +2988,7 @@ class Handler(BaseHTTPRequestHandler):
                 record = _start_job(
                     target,
                     display_name or target.name,
-                    cleanup=not path_param,
+                    cleanup=not path_param and not persisted_upload,
                     project_id=project_id,
                     task_name=task_name,
                 )
@@ -2933,15 +3036,21 @@ class Handler(BaseHTTPRequestHandler):
                 if task:
                     result = dict(result)
                     result["task"] = task
+                    keep_upload = True
             self._send_json(result)
         finally:
             # Job uploads are owned by the background worker: it unlinks the
             # temp target after the child process has finished with it.
+            # Durable project uploads are kept for re-runs, and pruned later
+            # when no task references them.
             if temp_path and not is_job:
                 try:
-                    os.unlink(temp_path)
+                    if not (persisted_upload and keep_upload):
+                        os.unlink(temp_path)
                 except OSError:
                     pass
+                if persisted_upload:
+                    _clear_pending_upload(Path(temp_path))
 
     def do_DELETE(self) -> None:  # noqa: N802 - stdlib name
         parsed = urlparse(self.path)

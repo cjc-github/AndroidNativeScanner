@@ -3,6 +3,9 @@
 from typing import Optional
 
 from ..core.analyzer import Analyzer, AnalyzerKind, AnalyzerMetadata
+from ..infrastructure.elf import ElfFormatError, parse_elf
+from ..infrastructure.formats import detect_file_format
+from ..infrastructure.pe import PeFormatError, parse_pe
 from ..infrastructure.taint_paths import analyse_taint_paths
 from ..core.models import (
     AnalysisResult,
@@ -25,118 +28,52 @@ class SecurityHardeningAnalyzer(Analyzer):
         id="security.hardening",
         name="Hardening Analyzer",
         version="1.0.0",
-        description="Evaluate basic ELF hardening facts.",
-        requires=("basic.elf",),
+        description="Evaluate ELF and PE hardening facts.",
+        requires=("basic.file",),
+        optional_requires=("basic.elf", "basic.pe"),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
-        del target
-        elf_result = context.require("basic.elf")
-        elf_data = elf_result.data
+        elf_data = _optional_success_data(context, "basic.elf")
+        pe_data = _optional_success_data(context, "basic.pe")
+        if elf_data is None and pe_data is None:
+            file_data = _optional_success_data(context, "basic.file") or {}
+            fmt = file_data.get("format") or getattr(target, "file_type", "unknown")
+            if fmt not in ("elf", "pe"):
+                try:
+                    fmt = detect_file_format(target.real_path)
+                except OSError:
+                    fmt = "unknown"
+            if fmt == "pe":
+                try:
+                    pe_data = _pe_data_from_file(target.real_path)
+                except PeFormatError:
+                    pe_data = None
+            elif fmt == "elf":
+                try:
+                    elf = parse_elf(target.real_path)
+                    elf_data = {
+                        "type": elf.header.type,
+                        "machine": elf.header.machine,
+                        **elf.hardening_facts(),
+                    }
+                except ElfFormatError:
+                    elf_data = None
+
         findings: list[Finding] = []
-        if elf_data.get("type") == "EXEC":
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.executable-elf",
-                    rule_version="1.0.0",
-                    title="Executable ELF lacks shared-object hardening baseline",
-                    category="hardening",
-                    severity=Severity.MEDIUM,
-                    confidence=Confidence.MEDIUM,
-                    message="ELF type is EXEC rather than DYN; PIE hardening may be absent.",
-                )
-            )
-        if elf_data.get("executable_stack") is True:
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.executable-stack",
-                    rule_version="1.0.0",
-                    title="Executable stack is enabled",
-                    category="hardening",
-                    severity=Severity.HIGH,
-                    confidence=Confidence.MEDIUM,
-                    message="PT_GNU_STACK is executable; NX may be disabled.",
-                )
-            )
-        if elf_data.get("has_gnu_relro") is False:
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.missing-relro",
-                    rule_version="1.0.0",
-                    title="GNU RELRO is not present",
-                    category="hardening",
-                    severity=Severity.LOW,
-                    confidence=Confidence.MEDIUM,
-                    message="No PT_GNU_RELRO segment found; relocation hardening may be absent.",
-                )
-            )
-        if elf_data.get("relro_mode") == "partial":
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.partial-relro",
-                    rule_version="1.0.0",
-                    title="RELRO protection is partial",
-                    category="hardening",
-                    severity=Severity.MEDIUM,
-                    confidence=Confidence.MEDIUM,
-                    message=(
-                        "PT_GNU_RELRO does not cover the GOT, so the global "
-                        "offset table stays writable after the loader has "
-                        "finished; a write there can redirect calls."
-                    ),
-                )
-            )
-        if elf_data.get("has_stack_canary") is False:
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.missing-stack-canary",
-                    rule_version="1.0.0",
-                    title="Stack canary protection is not detected",
-                    category="hardening",
-                    severity=Severity.MEDIUM,
-                    confidence=Confidence.MEDIUM,
-                    message=(
-                        "Neither __stack_chk_fail nor __stack_chk_guard is "
-                        "referenced; -fstack-protector may be disabled."
-                    ),
-                )
-            )
-        if elf_data.get("has_cfi") is False:
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.missing-cfi",
-                    rule_version="1.0.0",
-                    title="Control Flow Integrity is not detected",
-                    category="hardening",
-                    severity=Severity.HIGH,
-                    confidence=Confidence.MEDIUM,
-                    message=(
-                        "No __cfi_slowpath/__cfi_check runtime support is "
-                        "referenced; an indirect call target may be unchecked."
-                    ),
-                )
-            )
-        if _missing_pac(elf_data):
-            findings.append(
-                Finding(
-                    rule_id="security.hardening.missing-pac",
-                    rule_version="1.0.0",
-                    title="AArch64 pointer authentication is not enabled",
-                    category="hardening",
-                    severity=Severity.MEDIUM,
-                    confidence=Confidence.MEDIUM,
-                    message=(
-                        "The GNU property note does not declare "
-                        "GNU_PROPERTY_AARCH64_FEATURE_1_PAC; return addresses "
-                        "and pointers are not authenticated."
-                    ),
-                )
-            )
+        if pe_data is not None:
+            findings.extend(_pe_hardening_findings(pe_data))
+        elif elf_data is not None:
+            findings.extend(_elf_hardening_findings(elf_data))
         return AnalysisResult(
             analyzer_id=self.metadata.id,
             analyzer_version=self.metadata.version,
             status=AnalysisStatus.SUCCESS,
-            data={"hardening_summary": {"finding_count": len(findings)}},
+            data={
+                "hardening_summary": {"finding_count": len(findings)},
+                "platform": "pe" if pe_data is not None else ("elf" if elf_data is not None else "unknown"),
+            },
             findings=findings,
         )
 
@@ -166,6 +103,183 @@ class SecurityHardeningAnalyzer(Analyzer):
             lines.append("未发现加固问题。")
 
         return "\n".join(lines)
+
+
+def _optional_success_data(context, analyzer_id: str) -> dict | None:
+    result = context.optional(analyzer_id)
+    if result is None or result.status != AnalysisStatus.SUCCESS:
+        return None
+    return result.data or {}
+
+
+def _pe_data_from_file(path) -> dict:
+    from .pe import pe_to_dict
+
+    return pe_to_dict(parse_pe(path))
+
+
+def _elf_hardening_findings(elf_data: dict) -> list[Finding]:
+    findings: list[Finding] = []
+    if elf_data.get("type") == "EXEC":
+        findings.append(
+            Finding(
+                rule_id="security.hardening.executable-elf",
+                rule_version="1.0.0",
+                title="Executable ELF lacks shared-object hardening baseline",
+                category="hardening",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                message="ELF type is EXEC rather than DYN; PIE hardening may be absent.",
+            )
+        )
+    if elf_data.get("executable_stack") is True:
+        findings.append(
+            Finding(
+                rule_id="security.hardening.executable-stack",
+                rule_version="1.0.0",
+                title="Executable stack is enabled",
+                category="hardening",
+                severity=Severity.HIGH,
+                confidence=Confidence.MEDIUM,
+                message="PT_GNU_STACK is executable; NX may be disabled.",
+            )
+        )
+    if elf_data.get("has_gnu_relro") is False:
+        findings.append(
+            Finding(
+                rule_id="security.hardening.missing-relro",
+                rule_version="1.0.0",
+                title="GNU RELRO is not present",
+                category="hardening",
+                severity=Severity.LOW,
+                confidence=Confidence.MEDIUM,
+                message="No PT_GNU_RELRO segment found; relocation hardening may be absent.",
+            )
+        )
+    if elf_data.get("relro_mode") == "partial":
+        findings.append(
+            Finding(
+                rule_id="security.hardening.partial-relro",
+                rule_version="1.0.0",
+                title="RELRO protection is partial",
+                category="hardening",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                message=(
+                    "PT_GNU_RELRO does not cover the GOT, so the global "
+                    "offset table stays writable after the loader has "
+                    "finished; a write there can redirect calls."
+                ),
+            )
+        )
+    if elf_data.get("has_stack_canary") is False:
+        findings.append(
+            Finding(
+                rule_id="security.hardening.missing-stack-canary",
+                rule_version="1.0.0",
+                title="Stack canary protection is not detected",
+                category="hardening",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                message=(
+                    "Neither __stack_chk_fail nor __stack_chk_guard is "
+                    "referenced; -fstack-protector may be disabled."
+                ),
+            )
+        )
+    if elf_data.get("has_cfi") is False:
+        findings.append(
+            Finding(
+                rule_id="security.hardening.missing-cfi",
+                rule_version="1.0.0",
+                title="Control Flow Integrity is not detected",
+                category="hardening",
+                severity=Severity.HIGH,
+                confidence=Confidence.MEDIUM,
+                message=(
+                    "No __cfi_slowpath/__cfi_check runtime support is "
+                    "referenced; an indirect call target may be unchecked."
+                ),
+            )
+        )
+    if _missing_pac(elf_data):
+        findings.append(
+            Finding(
+                rule_id="security.hardening.missing-pac",
+                rule_version="1.0.0",
+                title="AArch64 pointer authentication is not enabled",
+                category="hardening",
+                severity=Severity.MEDIUM,
+                confidence=Confidence.MEDIUM,
+                message=(
+                    "The GNU property note does not declare "
+                    "GNU_PROPERTY_AARCH64_FEATURE_1_PAC; return addresses "
+                    "and pointers are not authenticated."
+                ),
+            )
+        )
+    return findings
+
+
+def _pe_hardening_findings(pe_data: dict) -> list[Finding]:
+    flags = pe_data.get("security_flags") or {}
+    format_name = str(pe_data.get("format") or "")
+    findings: list[Finding] = []
+
+    def add(rule_id: str, title: str, severity: Severity, confidence: Confidence, message: str) -> None:
+        findings.append(
+            Finding(
+                rule_id=rule_id,
+                rule_version="1.0.0",
+                title=title,
+                category="hardening",
+                severity=severity,
+                confidence=confidence,
+                message=message,
+            )
+        )
+
+    if flags.get("aslr") is False:
+        add(
+            "security.hardening.pe-no-aslr",
+            "PE image does not opt into ASLR",
+            Severity.MEDIUM,
+            Confidence.HIGH,
+            "DLL_CHARACTERISTICS does not set DYNAMIC_BASE; the image may be loaded at a fixed base address.",
+        )
+    if flags.get("dep") is False:
+        add(
+            "security.hardening.pe-no-dep",
+            "PE image does not opt into DEP/NX",
+            Severity.HIGH,
+            Confidence.HIGH,
+            "DLL_CHARACTERISTICS does not set NX_COMPAT; data pages may remain executable.",
+        )
+    if flags.get("cfg") is False:
+        add(
+            "security.hardening.pe-no-cfg",
+            "Control Flow Guard is not enabled",
+            Severity.MEDIUM,
+            Confidence.MEDIUM,
+            "DLL_CHARACTERISTICS does not set GUARD_CF; indirect call targets are not protected.",
+        )
+    if flags.get("high_entropy_va") is False and format_name.startswith("PE32+"):
+        add(
+            "security.hardening.pe-no-high-entropy-va",
+            "High Entropy VA is not enabled",
+            Severity.LOW,
+            Confidence.MEDIUM,
+            "DLL_CHARACTERISTICS does not set HIGH_ENTROPY_VA; 64-bit ASLR entropy is reduced.",
+        )
+    if flags.get("signed") is False:
+        add(
+            "security.hardening.pe-unsigned",
+            "PE image has no Authenticode signature",
+            Severity.LOW,
+            Confidence.MEDIUM,
+            "The PE security directory is empty; publisher identity and integrity are not signed.",
+        )
+    return findings
 
 
 # --- dangerous API rule table ------------------------------------------------
@@ -239,6 +353,76 @@ DANGEROUS_APIS: dict[str, tuple[str, Severity, str]] = {
     "unlink": ("文件操作", Severity.LOW, "确认删除路径不可被外部输入控制。"),
     "remove": ("文件操作", Severity.LOW, "确认删除路径不可被外部输入控制。"),
     "rename": ("文件操作", Severity.LOW, "确认重命名路径不可被外部输入控制。"),
+    # Windows 命令执行 / 进程创建
+    "winexec": ("命令执行", Severity.CRITICAL,
+                "WinExec 不提供完整参数控制且可能经过 shell；改用 CreateProcess 并校验输入。"),
+    "shellexecutea": ("命令执行", Severity.HIGH,
+                      "ShellExecute 会按文件关联执行目标；校验路径与参数来源。"),
+    "shellexecutew": ("命令执行", Severity.HIGH,
+                      "ShellExecute 会按文件关联执行目标；校验路径与参数来源。"),
+    "shellexecuteexa": ("命令执行", Severity.HIGH,
+                        "ShellExecuteEx 会按文件关联执行目标；校验路径与参数来源。"),
+    "shellexecuteexw": ("命令执行", Severity.HIGH,
+                        "ShellExecuteEx 会按文件关联执行目标；校验路径与参数来源。"),
+    "createprocessa": ("进程创建", Severity.MEDIUM,
+                       "CreateProcess 可启动任意程序；确认命令行来自可信来源。"),
+    "createprocessw": ("进程创建", Severity.MEDIUM,
+                       "CreateProcess 可启动任意程序；确认命令行来自可信来源。"),
+    # Windows 动态加载
+    "loadlibrarya": ("动态加载", Severity.HIGH,
+                     "LoadLibrary 可按名称加载任意 DLL；路径必须来自可信来源。"),
+    "loadlibraryw": ("动态加载", Severity.HIGH,
+                     "LoadLibrary 可按名称加载任意 DLL；路径必须来自可信来源。"),
+    "loadlibraryexa": ("动态加载", Severity.HIGH,
+                       "LoadLibraryEx 可按名称加载任意 DLL；路径与搜索标志必须可控。"),
+    "loadlibraryexw": ("动态加载", Severity.HIGH,
+                       "LoadLibraryEx 可按名称加载任意 DLL；路径与搜索标志必须可控。"),
+    "getprocaddress": ("动态加载", Severity.HIGH,
+                       "GetProcAddress 解析的函数指针应校验存在性与完整性。"),
+    "ldrloaddll": ("动态加载", Severity.HIGH,
+                   "LdrLoadDll 是更底层的加载接口；确认加载路径来自可信来源。"),
+    "ldrgetprocedureaddress": ("动态加载", Severity.HIGH,
+                               "LdrGetProcedureAddress 解析的函数指针应校验来源与完整性。"),
+    "setdlldirectorya": ("动态加载", Severity.MEDIUM,
+                         "SetDllDirectory 改变 DLL 搜索路径；避免指向用户可写目录。"),
+    "setdlldirectoryw": ("动态加载", Severity.MEDIUM,
+                         "SetDllDirectory 改变 DLL 搜索路径；避免指向用户可写目录。"),
+    # Windows 内存 / 注入
+    "virtualallocex": ("内存保护修改", Severity.HIGH,
+                       "VirtualAllocEx 可向其他进程分配内存；确认用途合法。"),
+    "virtualprotect": ("内存保护修改", Severity.MEDIUM,
+                       "修改内存页权限可能启用可执行数据；确认不是自修改代码。"),
+    "writeprocessmemory": ("注入/反调试", Severity.CRITICAL,
+                           "WriteProcessMemory 可改写其他进程内存；确认用途合法。"),
+    "createremotethread": ("注入/反调试", Severity.CRITICAL,
+                           "CreateRemoteThread 可在其他进程执行代码；确认用途合法。"),
+    "createremotethreadex": ("注入/反调试", Severity.CRITICAL,
+                             "CreateRemoteThreadEx 可在其他进程执行代码；确认用途合法。"),
+    "ntcreatethreadex": ("注入/反调试", Severity.CRITICAL,
+                         "NtCreateThreadEx 可在其他进程执行代码；确认用途合法。"),
+    "queueuserapc": ("注入/反调试", Severity.HIGH,
+                     "QueueUserAPC 可劫持其他线程执行路径；确认用途合法。"),
+    "openprocess": ("注入/反调试", Severity.HIGH,
+                    "OpenProcess 可取得其他进程句柄；确认访问权限与目标合法。"),
+    "setwindowshookexa": ("注入/反调试", Severity.HIGH,
+                          "SetWindowsHookEx 可注入消息钩子；确认用途与作用域合法。"),
+    "setwindowshookexw": ("注入/反调试", Severity.HIGH,
+                          "SetWindowsHookEx 可注入消息钩子；确认用途与作用域合法。"),
+    "isdebuggerpresent": ("注入/反调试", Severity.LOW,
+                          "IsDebuggerPresent 通常用于反调试；确认行为符合产品预期。"),
+    "checkremotedebuggerpresent": ("注入/反调试", Severity.LOW,
+                                   "CheckRemoteDebuggerPresent 通常用于反调试；确认行为符合产品预期。"),
+    # Windows 权限 / 服务 / 注册表
+    "adjusttokenprivileges": ("权限操作", Severity.HIGH,
+                              "AdjustTokenPrivileges 可启用敏感权限；确认提权路径不可被外部输入影响。"),
+    "createservicea": ("权限操作", Severity.HIGH,
+                       "CreateService 可注册系统服务；确认服务路径与权限可控。"),
+    "createservicew": ("权限操作", Severity.HIGH,
+                       "CreateService 可注册系统服务；确认服务路径与权限可控。"),
+    "regsetvalueexa": ("文件操作", Severity.MEDIUM,
+                       "RegSetValueEx 可写入注册表值；确认写入位置与数据来自可信来源。"),
+    "regsetvalueexw": ("文件操作", Severity.MEDIUM,
+                       "RegSetValueEx 可写入注册表值；确认写入位置与数据来自可信来源。"),
 }
 
 _SEVERITY_ORDER = {
@@ -278,6 +462,7 @@ class SecurityDangerousApiAnalyzer(Analyzer):
         kind=AnalyzerKind.DETECTOR,
         requires=("basic.symbols",),
         optional_requires=("basic.callgraph",),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
@@ -389,6 +574,9 @@ class SecurityDangerousApiAnalyzer(Analyzer):
             return set()
         canonical = _canonical_symbol(name)
         rule = DANGEROUS_APIS.get(canonical)
+        if rule is None:
+            canonical = canonical.lower()
+            rule = DANGEROUS_APIS.get(canonical)
         if rule is None:
             return set()
         category, severity, remediation = rule
@@ -683,6 +871,7 @@ class SecurityVulnerabilityAnalyzer(Analyzer):
             "basic.callgraph",
             "basic.symbols",
         ),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

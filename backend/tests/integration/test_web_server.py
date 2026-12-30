@@ -182,6 +182,44 @@ class WebConsoleTests(unittest.TestCase):
         self.assertTrue(detail["result"]["ok"])
         self.assertEqual(detail["result"]["payload"]["result"]["results"]["basic.file"]["data"]["size"], len(blob))
 
+    def test_uploaded_task_file_is_kept_for_rerun(self):
+        blob = build_elf64_with_symbols([])
+        project = self._create_project("重跑项目")
+        response = self._analyze(
+            blob, "basic.file", project_id=project["id"], task_name="上传重跑任务"
+        )
+        self.assertTrue(response["ok"], response.get("error"))
+        task = response["task"]
+        target = Path(task["target_path"])
+        self.assertTrue(target.is_file(), "上传文件在分析完成后应保留")
+        self.assertEqual(target.parent.resolve(), console._uploads_dir().resolve())
+
+        request = urllib.request.Request(
+            f"{self.base}/api/tasks/{task['id']}/run", data=b"", method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=30) as res:
+            rerun = json.load(res)
+        self.assertTrue(rerun["ok"], rerun.get("error"))
+        run_id = rerun["run"]["id"]
+        detail = None
+        for _ in range(240):
+            with urllib.request.urlopen(
+                f"{self.base}/api/task-runs/{run_id}", timeout=10
+            ) as res:
+                detail = json.load(res)["run"]
+            if detail["status"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(detail)
+        self.assertEqual(detail["status"], "success", detail.get("error_message"))
+
+        request = urllib.request.Request(
+            f"{self.base}/api/projects/{project['id']}", data=b"", method="DELETE"
+        )
+        with urllib.request.urlopen(request, timeout=10) as res:
+            self.assertTrue(json.load(res)["ok"])
+        self.assertFalse(target.exists(), "删除项目后不再引用的上传文件应被清理")
+
     def test_overview_aggregates_tasks_severity_and_projects(self):
         blob = build_elf64_with_symbols([])
         project = self._create_project("总览项目")

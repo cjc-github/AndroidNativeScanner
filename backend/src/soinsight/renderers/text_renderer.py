@@ -26,6 +26,46 @@ def _dwarf_signatures(result) -> dict[str, str]:
     }
 
 
+def _render_pe(result) -> list[str]:
+    """Render the ``basic.pe`` facts, or nothing when not collected."""
+    pe_result = result.results.get("basic.pe")
+    if pe_result is None or not pe_result.data:
+        return []
+    data = pe_result.data
+    counts = data.get("counts", {})
+    flags = data.get("security_flags", {})
+    lines = [
+        "",
+        "PE / DLL:",
+        f"  Format               {data.get('format', 'PE')} ({data.get('machine', 'unknown')})",
+        f"  Kind                 {'DLL' if data.get('is_dll') else 'PE image'}",
+        f"  Subsystem            {data.get('subsystem', 'unknown')}",
+        f"  Entry point          {data.get('entry_point', '0x0')}",
+        f"  Image base           {data.get('image_base', '0x0')}",
+        f"  ASLR / DEP / CFG     "
+        f"{'yes' if flags.get('aslr') else 'no'} / "
+        f"{'yes' if flags.get('dep') else 'no'} / "
+        f"{'yes' if flags.get('cfg') else 'no'}",
+        f"  Sections             {counts.get('sections', 0)}",
+        f"  Imports              {counts.get('import_dlls', 0)} DLL(s), "
+        f"{counts.get('imported_functions', 0)} function(s)",
+        f"  Exports              {counts.get('exported_functions', 0)} function(s)",
+        f"  Resources            {counts.get('resources', 0)}",
+    ]
+    for section in data.get("sections", [])[:_TEXT_LISTING_LIMIT]:
+        lines.append(
+            f"    {section.get('name', ''):<10} "
+            f"VA {section.get('virtual_address')} "
+            f"size {section.get('virtual_size', 0)} "
+            f"[{section.get('permissions', '---')}]"
+        )
+    if counts.get("sections", 0) > _TEXT_LISTING_LIMIT:
+        lines.append(f"    ... and {counts['sections'] - _TEXT_LISTING_LIMIT} more")
+    if data.get("pdb_path"):
+        lines.append(f"  PDB                  {data['pdb_path']}")
+    return lines
+
+
 def _render_symbols(result) -> list[str]:
     """Render the ``basic.symbols`` facts as a compact signature list."""
     symbol_result = result.results.get("basic.symbols")
@@ -421,6 +461,7 @@ class TextRenderer(Renderer):
                         f"  Name        {file_result.data.get('name', result.target.name)}",
                     ]
                 )
+            lines.extend(_render_pe(result))
             lines.extend(_render_symbols(result))
             lines.extend(_render_dynamic(result))
             lines.extend(_render_strings(result))

@@ -59,6 +59,7 @@ def test_basic_module_command_runs_available_basic_analysis(tmp_path, minimal_el
     assert payload["result"]["status"] == "success"
     assert payload["result"]["requested_analyzers"] == [
         "basic.file",
+        "basic.pe",
         "basic.elf",
         "basic.symbols",
         "basic.dwarf",
@@ -115,7 +116,6 @@ def test_cli_runs_first_cross_domain_chain(tmp_path, minimal_elf64_little):
     assert exit_code == 0
     assert payload["result"]["resolved_analyzers"] == [
         "basic.file",
-        "basic.elf",
         "security.hardening",
     ]
     assert "security.hardening" in payload["result"]["results"]
@@ -134,7 +134,6 @@ def test_cli_uses_builtin_security_profile(tmp_path, minimal_elf64_little):
     assert payload["result"]["requested_analyzers"] == ["security.hardening"]
     assert payload["result"]["resolved_analyzers"] == [
         "basic.file",
-        "basic.elf",
         "security.hardening",
     ]
 
@@ -192,7 +191,7 @@ def test_cli_lists_product_modules_with_status_column():
     assert exit_code == 0
     assert stdout.getvalue().splitlines() == [
         "MODULE      NAME      CAPABILITIES  STATUS",
-        "basic       基础分析            13  implemented",
+        "basic       基础分析            14  implemented",
         "advanced    高级分析             8  implemented",
         "security    安全分析             5  implemented",
         "dynamic     动态分析             5  implemented",
@@ -214,7 +213,7 @@ def test_cli_shows_module_capabilities_with_status():
         "Status: implemented",
         "",
         "Description:",
-        "  建立二进制、ELF、代码结构和统一 IR 的基础事实。",
+        "  建立二进制、ELF/PE、代码结构和统一 IR 的基础事实。",
     ]
     assert lines[7] == "Capabilities:"
 
@@ -307,6 +306,7 @@ def test_cli_lists_plugins_as_table():
         'basic.elf                1.0.0   collector   yes     ELF Header Analyzer',
         'basic.file               1.0.0   collector   yes     File Analyzer',
         'basic.jni                1.0.0   collector   yes     JNI Registration Analyzer',
+        'basic.pe                 1.0.0   collector   yes     PE Analyzer',
         'basic.symbols            1.0.0   collector   yes     Symbol Analyzer',
         'basic.types              1.0.0   collector   yes     Type Recovery Analyzer',
         'basic.xref               1.0.0   collector   yes     Cross-Reference Analyzer',
@@ -416,7 +416,7 @@ def test_cli_doctor_outputs_grouped_health_check():
     assert "  Executable            " in output
     assert "\nCapabilities:\n" in output
     assert "  Product modules        6\n" in output
-    assert "  Registered analyzers   36\n" in output
+    assert "  Registered analyzers   37\n" in output
     assert "\nLegacy tools (V1 pipeline only):\n" in output
     assert "  readelf               " in output
     assert "  nm                    " in output
@@ -532,7 +532,7 @@ def test_cli_runs_builtin_symbol_analyzer_with_signatures(tmp_path, elf64_with_s
     result = payload["result"]
     assert exit_code == 0
     assert result["requested_analyzers"] == ["basic.symbols"]
-    assert result["resolved_analyzers"] == ["basic.file", "basic.elf", "basic.symbols"]
+    assert result["resolved_analyzers"] == ["basic.file", "basic.symbols"]
 
     symbols = result["results"]["basic.symbols"]["data"]
     assert symbols["counts"]["exported_functions"] == 5
@@ -572,8 +572,9 @@ def test_cli_symbol_analysis_skips_non_elf_target(tmp_path):
 
     payload = json.loads(stdout.getvalue())
     assert exit_code == 5
-    assert payload["result"]["results"]["basic.elf"]["status"] == "failed"
-    assert payload["result"]["results"]["basic.symbols"]["status"] == "skipped"
+    assert "basic.elf" not in payload["result"]["results"]
+    assert payload["result"]["results"]["basic.symbols"]["status"] == "failed"
+    assert payload["result"]["results"]["basic.symbols"]["diagnostics"][0]["code"] == "INVALID_ELF"
 
 
 def test_cli_runs_dangerous_api_chain_and_reports_findings(tmp_path, elf64_with_symbols):
@@ -591,7 +592,6 @@ def test_cli_runs_dangerous_api_chain_and_reports_findings(tmp_path, elf64_with_
     assert result["requested_analyzers"] == ["security.dangerous-api"]
     assert result["resolved_analyzers"] == [
         "basic.file",
-        "basic.elf",
         "basic.symbols",
         "security.dangerous-api",
     ]
@@ -635,7 +635,7 @@ def test_cli_dangerous_api_skips_when_symbols_unavailable(tmp_path):
 
     payload = json.loads(stdout.getvalue())
     assert exit_code == 5
-    assert payload["result"]["results"]["basic.elf"]["status"] == "failed"
+    assert payload["result"]["results"]["basic.symbols"]["status"] == "failed"
     assert payload["result"]["results"]["security.dangerous-api"]["status"] == "skipped"
 
 
@@ -692,11 +692,9 @@ def test_cli_risk_aggregates_reachable_chain(tmp_path, elf64_with_symbols):
     assert result["requested_analyzers"] == ["security.risk"]
     assert result["resolved_analyzers"] == [
         "advanced.strings",
-        "basic.dynamic",
         "basic.file",
-        "basic.elf",
-        "security.dynamic-loading",
         "basic.symbols",
+        "security.dynamic-loading",
         "security.hardening",
         "security.dangerous-api",
         "security.risk",

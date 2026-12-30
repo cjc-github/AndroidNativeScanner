@@ -5,6 +5,7 @@ from .advanced import AdvancedStringsAnalyzer
 from .algorithm import AdvancedAlgorithmAnalyzer
 from .binary_diff import AutomationBinaryDiffAnalyzer
 from .basic import BasicElfAnalyzer, BasicFileAnalyzer
+from .pe import BasicPeAnalyzer
 from .callgraph import BasicCallgraphAnalyzer
 from .cfg import BasicCfgAnalyzer
 from .constants import AdvancedConstantsAnalyzer
@@ -42,6 +43,7 @@ from .dynamic_syscalls import DynamicSyscallAnalyzer
 
 def register_builtin_analyzers(registry: AnalyzerRegistry) -> None:
     registry.register(BasicFileAnalyzer())
+    registry.register(BasicPeAnalyzer())
     registry.register(BasicElfAnalyzer())
     registry.register(BasicSymbolsAnalyzer())
     registry.register(BasicDwarfAnalyzer())

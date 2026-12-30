@@ -33,6 +33,7 @@ class BasicCfgAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover basic blocks, control-flow edges and loops.",
         requires=(),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

@@ -1,12 +1,12 @@
 # SOInsight V2 项目状态与路线图
 
-**状态日期：2026-12-22**
+**状态日期：2026-12-29**
 
 ## 1. 当前里程碑
 
-> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、36 项真实 Analyzer（basic 13 / advanced 8 / security 5 / dynamic 5 / automation 5，逐项见 `feature-status.md`）、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
+> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、37 项真实 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，逐项见 `feature-status.md`）、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；新增 `basic.pe` 支持 Windows DLL/PE 分析与格式路由；PE 目标已接入 `basic.symbols` 与完整安全链（hardening/dangerous-api/dynamic-loading/vulnerability/risk）；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
 
-这里的“模块完成”指模块目录、能力 ID、CLI 路由和测试完成。截至 2026-12-22，`basic` 13 项、`advanced` 8 项、`security` 5 项、`dynamic` 5 项（计划版，默认拒绝执行）、`automation` 5 项已接入真实 Analyzer 或规则，共 36/46 项；AI 族 8 项与 `automation.crash-cluster`/`automation.workflow` 仍只有外壳。
+这里的“模块完成”指模块目录、能力 ID、CLI 路由和测试完成。截至 2026-12-29，`basic` 14 项、`advanced` 8 项、`security` 5 项、`dynamic` 5 项（计划版，默认拒绝执行）、`automation` 5 项已接入真实 Analyzer 或规则，共 37/47 项；AI 族 8 项与 `automation.crash-cluster`/`automation.workflow` 仍只有外壳。
 
 ## 2. 已完成
 
@@ -32,12 +32,14 @@
 - [x] ToolRunner、ArtifactStore 和 PluginLoader 边界；
 - [x] Wheel 构建脚本和入口校验；
 - [x] 内置 `basic.file` Analyzer（文件属性、SHA-256、Magic 与格式识别）；
+- [x] 内置 `basic.pe` Analyzer（PE/DLL 头、节表、导入导出表、资源、调试路径与安全标志）与纯 Python PE 解析基础设施 `infrastructure/pe`；
+- [x] 按目标格式（ELF / PE）过滤不兼容分析器，避免跨格式级联错误；
 - [x] 内置 `basic.elf` Analyzer（ELF 类、字节序、类型、机器、入口与段表计数）；
-- [x] 内置 `basic.symbols` Analyzer（导出符号枚举 + 函数签名恢复）；
+- [x] 内置 `basic.symbols` Analyzer（导出符号枚举 + 函数签名恢复；PE 导出/导入表映射到同一符号结构）；
 - [x] 纯 Python ELF 解析基础设施 `infrastructure/elf`（Header/Section/Symbol 表，无外部工具依赖）；
 - [x] Itanium C++ ABI 符号 demangler（嵌套名、模板与替换、操作符、构造析构、local name、vtable/typeinfo/thunk）；
 - [x] JNI  native 方法名解码器（包名/类名/方法名 + 重载参数类型）；
-- [x] 内置 `security.hardening` Analyzer（基于 ELF/PHDR/符号表/GNU 属性事实生成 PIE/NX/RELRO、Canary、CFI、AArch64 PAC Finding）；
+- [x] 内置 `security.hardening` Analyzer（ELF 基于 PHDR/符号表/GNU 属性生成 PIE/NX/RELRO、Canary、CFI、AArch64 PAC Finding；PE 基于 DLL 安全标志生成 ASLR/DEP/CFG/High Entropy VA/签名 Finding）；
 - [x] 内置 `basic.dwarf` Analyzer（DWARF 2-5 参数名/参数类型/返回类型/声明位置 + 限定名还原）；
 - [x] 内置 `basic.types` Analyzer（ELF+DWARF 函数签名/全局变量/复合类型恢复 + DWARF 类型、成员、基类、枚举值、变量索引）；
 - [x] 内置 `basic.cpp` Analyzer（RTTI/vtable/typeinfo/VTT/构造 vtable/thunk + 构造析构克隆码 + DWARF 继承/虚方法，仅定义符号产生类证据）；
@@ -46,9 +48,9 @@
 - [x] 内置 `basic.callgraph` Analyzer（调用点解析为 local/import/indirect，PLT 桩经自身 GOT 槽匹配 `.rela.*` 恢复导入符号名；`infrastructure/callgraph`，含 `.rela`/`.rel` 解析）；
 - [x] 内置 `basic.dataflow` Analyzer（函数内 use-def + 到达定义：按基本块聚合 `defs`/`uses`，前向数据流跨块传播；`infrastructure/dataflow`，寄存器从操作数文本读取）；
 - [x] 纯 Python DWARF 解析基础设施 `infrastructure/dwarf`（`.debug_info`/`.debug_abbrev`/`.debug_str`/`.debug_line_str`/`.debug_line`，无外部工具依赖）；
-- [x] 内置 `security.dangerous-api` Analyzer（符号名精确匹配 + FORTIFY 归一化 + 严重度阈值）；
-- [x] 第一条真实跨域链路：`basic.file → basic.elf → security.hardening`；
-- [x] 第二条真实跨域链路：`basic.file → basic.elf → basic.symbols`；
+- [x] 内置 `security.dangerous-api` Analyzer（符号名精确匹配 + FORTIFY 归一化 + 严重度阈值；支持 PE Windows API 导入名大小写不敏感匹配）；
+- [x] 第一条真实跨域链路：`basic.file → basic.elf → security.hardening`（PE 上为 `basic.file → basic.pe → security.hardening`）；
+- [x] 第二条真实跨域链路：`basic.file → basic.elf / basic.pe → basic.symbols`；
 - [x] 第三条真实跨域链路：`basic.file → basic.elf → basic.dwarf`（渲染层与 `basic.symbols` 联合）；
 - [x] 内置 `quick`（`basic.file`/`basic.elf`）和 `security`（`security.hardening`）Profile；
 - [x] Runtime 文件缓存（按“代码指纹 / 目标 sha256 / analyzer 版本”命中/写入，代码变更自动失效）；
@@ -88,7 +90,7 @@
 - [x] `basic.dwarf`：参数名/参数类型/返回类型/声明位置、限定名还原、行号表头文件名、截断与畸形降级。
 - [x] `advanced.strings`：URL/敏感/Base64 分类、ELF 分节归属、截断诊断、非 ELF 目标可用；
 - [x] `advanced.constants`：已知算法常量表扫描（AES/MD5/SHA/CRC32/zlib/Base64/ChaCha20），全字命中、偏移与分节归属、非 ELF 目标可用；
-- [x] `security.risk`：指纹去重、严重度/置信度/类别计数、V1 权重口径字符串指标、分档；
+- [x] `security.risk`：指纹去重、严重度/置信度/类别计数、V1 权重口径字符串指标、分档；PE 目标可由完整 PE 安全链产出风险分档；
 - [x] `basic.disasm`：指令解码、符号/序言函数边界、代码区域、选项截断、非 ELF、不支持的机器与缺失解码器降级；
 - [x] `basic.cfg`：leader 切分、边分类（branch/cond/call/call_indirect/jump_indirect/fallthrough）、回边环检测、间接目标不猜测、选项截断、非 ELF、缺失解码器与无代码区域降级；
 - [x] `basic.callgraph`：local/import/indirect 调用分类、PLT 桩 GOT 槽与 `.rela.*` 匹配、`callers_of` 反向索引、外部调用汇总、选项截断、非 ELF、缺失解码器与无代码区域降级；
@@ -262,7 +264,7 @@ soinsight scan libfoo.so --module-available basic,security --format json
 
 在实现和验收前，不应宣称：
 
-- V2 已具备 46 项真实分析能力；
+- V2 已具备 47 项真实分析能力；
 - V2 已替代 V1；
 - `basic.symbols` 能恢复 stripped 二进制的参数名或 DWARF 类型（ mangled name 与 JNI 名之外的类型信息不存在）；
 - 动态分析会安全执行目标；

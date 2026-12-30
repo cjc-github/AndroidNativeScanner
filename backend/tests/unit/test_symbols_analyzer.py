@@ -33,8 +33,42 @@ def test_analyzer_id_is_namespaced_and_matches_the_catalog():
     assert BasicSymbolsAnalyzer.metadata.id == capability.id == "basic.symbols"
 
 
-def test_analyzer_declares_elf_dependency():
-    assert BasicSymbolsAnalyzer.metadata.requires == ("basic.elf",)
+def test_analyzer_declares_format_agnostic_dependency():
+    assert BasicSymbolsAnalyzer.metadata.requires == ("basic.file",)
+    assert set(BasicSymbolsAnalyzer.metadata.supported_formats) == {"elf", "pe"}
+
+
+def test_analyzer_reads_pe_exports_and_imports(tmp_path):
+    from tests.unit.pe_builder import build_pe64
+
+    sample = tmp_path / "sample.dll"
+    sample.write_bytes(build_pe64())
+
+    result = _analyze(sample)
+
+    assert result.status == AnalysisStatus.SUCCESS
+    data = result.data
+    assert data["format"] == "pe"
+    assert data["symbol_tables"] == ["pe.export", "pe.import"]
+    assert data["counts"] == {
+        "exported_functions": 2,
+        "exported_data": 0,
+        "exported_unclassified": 0,
+        "imports": 2,
+        "local": 0,
+    }
+    assert [record["name"] for record in data["functions"]] == [
+        "ExportedAlpha",
+        "ExportedBeta",
+    ]
+    assert data["functions"][0]["address"] == "0x1010"
+    assert data["functions"][0]["source"] == "pe.export"
+    assert [record["name"] for record in data["imports"]] == [
+        "CreateFileW",
+        "ReadFile",
+    ]
+    assert data["imports"][0]["source"] == "pe.import:KERNEL32.dll"
+    assert data["imports"][0]["dll"] == "KERNEL32.dll"
 
 
 def test_analyzer_collects_exported_functions_with_signatures(tmp_path, elf64_with_symbols):

@@ -57,6 +57,7 @@ class BasicDynamicAnalyzer(Analyzer):
             "and relocations."
         ),
         requires=(),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

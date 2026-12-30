@@ -13,9 +13,13 @@ The questions it answers are the ones a loader hijack would exploit:
 
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from ..core.analyzer import Analyzer, AnalyzerMetadata
+from ..infrastructure.elf import ElfFormatError
+from ..infrastructure.formats import detect_file_format
+from ..infrastructure.pe import PeFormatError, parse_pe
 from ..core.models import (
     AnalysisResult,
     AnalysisStatus,
@@ -63,17 +67,48 @@ class SecurityDynamicLoadingAnalyzer(Analyzer):
         name="Dynamic Loading Risk Analyzer",
         version="1.0.0",
         description=(
-            "Judge library search paths, symbol interposition and text "
-            "relocations."
+            "Judge library search paths, symbol interposition, text "
+            "relocations and PE import library paths."
         ),
-        requires=("basic.dynamic",),
+        requires=("basic.file",),
+        optional_requires=("basic.dynamic", "basic.pe"),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
-        del target
-        dynamic_result = context.require("basic.dynamic")
-        dynamic = dynamic_result.data
+        dynamic = _optional_success_data(context, "basic.dynamic")
+        pe_data = _optional_success_data(context, "basic.pe")
+        if dynamic is not None:
+            return self._analyze_elf(dynamic)
+        if pe_data is not None:
+            return self._analyze_pe(pe_data)
 
+        file_data = _optional_success_data(context, "basic.file") or {}
+        fmt = file_data.get("format") or getattr(target, "file_type", "unknown")
+        if fmt not in ("elf", "pe") and target.real_path is not None:
+            try:
+                fmt = detect_file_format(target.real_path)
+            except OSError:
+                fmt = "unknown"
+        if fmt == "pe" and target.real_path is not None:
+            try:
+                from .pe import pe_to_dict
+
+                return self._analyze_pe(pe_to_dict(parse_pe(target.real_path)))
+            except PeFormatError:
+                pass
+        if fmt == "elf" and target.real_path is not None:
+            from .dynamic_link import BasicDynamicAnalyzer
+
+            try:
+                fallback = BasicDynamicAnalyzer().analyze(target, context)
+            except ElfFormatError:
+                fallback = None
+            if fallback is not None and fallback.status == AnalysisStatus.SUCCESS:
+                return self._analyze_elf(fallback.data)
+        raise KeyError("Required analyzer result is missing: basic.dynamic / basic.pe")
+
+    def _analyze_elf(self, dynamic: dict) -> AnalysisResult:
         diagnostics: list[Diagnostic] = []
         if not dynamic.get("has_dynamic"):
             diagnostics.append(
@@ -231,6 +266,74 @@ class SecurityDynamicLoadingAnalyzer(Analyzer):
             diagnostics=diagnostics,
         )
 
+    def _analyze_pe(self, pe_data: dict) -> AnalysisResult:
+        """Judge PE import-library paths for loader hijack risk."""
+        imports = pe_data.get("imports") or []
+        needed: list[str] = []
+        relative_paths: list[str] = []
+        untrusted_paths: list[str] = []
+        findings: list[Finding] = []
+        for group in imports:
+            dll = str(group.get("dll") or "").strip()
+            if not dll:
+                continue
+            if dll not in needed:
+                needed.append(dll)
+            kind = _classify_pe_dll_path(dll)
+            if kind == "relative":
+                if dll not in relative_paths:
+                    relative_paths.append(dll)
+                findings.append(
+                    _finding(
+                        rule_id="security.dynamic-loading.pe-relative-dll-path",
+                        title="PE import specifies a relative DLL path",
+                        severity=Severity.HIGH,
+                        confidence=Confidence.HIGH,
+                        message=(
+                            f"Import library '{dll}' is a relative path; a library "
+                            "planted in the working directory can be loaded instead."
+                        ),
+                    )
+                )
+            elif kind == "untrusted":
+                if dll not in untrusted_paths:
+                    untrusted_paths.append(dll)
+                findings.append(
+                    _finding(
+                        rule_id="security.dynamic-loading.pe-untrusted-dll-path",
+                        title="PE import specifies a DLL outside system directories",
+                        severity=Severity.MEDIUM,
+                        confidence=Confidence.MEDIUM,
+                        message=(
+                            f"Import library '{dll}' uses an absolute path outside "
+                            "System32/SysWOW64; verify the target directory is not writable."
+                        ),
+                    )
+                )
+        return AnalysisResult(
+            analyzer_id=self.metadata.id,
+            analyzer_version=self.metadata.version,
+            status=AnalysisStatus.SUCCESS,
+            data={
+                "format": "pe",
+                "needed": needed,
+                "needed_count": len(needed),
+                "rpath": None,
+                "runpath": None,
+                "search_path": [],
+                "relative_path_entries": relative_paths,
+                "world_writable_entries": [],
+                "untrusted_dll_paths": untrusted_paths,
+                "textrel": False,
+                "symbolic": False,
+                "interpose": False,
+                "bind_now": False,
+                "versioned_libraries": [],
+                "summary": {"finding_count": len(findings)},
+            },
+            findings=findings,
+        )
+
     def format_text(self, result: AnalysisResult) -> Optional[str]:
         """Format the dynamic-loading risk as text."""
         if result.status != AnalysisStatus.SUCCESS:
@@ -300,3 +403,26 @@ def _world_writable_entries(search_path: list[str]) -> list[str]:
         if normalized in _WORLD_WRITABLE_DIRECTORIES:
             entries.append(entry)
     return entries
+
+
+def _optional_success_data(context, analyzer_id: str) -> dict | None:
+    result = context.optional(analyzer_id)
+    if result is None or result.status != AnalysisStatus.SUCCESS:
+        return None
+    return result.data or {}
+
+
+_WINDOWS_ABSOLUTE_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\|/)")
+
+
+def _classify_pe_dll_path(dll: str) -> str | None:
+    """Return ``relative`` / ``untrusted`` / ``None`` for one PE import name."""
+    text = dll.strip()
+    if "/" not in text and "\\" not in text:
+        return None
+    if not _WINDOWS_ABSOLUTE_PATH.match(text):
+        return "relative"
+    normalized = text.replace("/", "\\").lower()
+    if normalized.startswith(("c:\\windows\\system32\\", "c:\\windows\\syswow64\\")):
+        return None
+    return "untrusted"

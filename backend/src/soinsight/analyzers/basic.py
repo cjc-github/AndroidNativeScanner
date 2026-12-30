@@ -11,6 +11,7 @@ from ..core.models import (
     DiagnosticLevel,
 )
 from ..infrastructure.elf import ElfFormatError, parse_elf
+from ..infrastructure.formats import detect_file_format
 
 _DEFAULT_OPTIONS = {
     "include_sections": True,
@@ -40,7 +41,7 @@ class BasicFileAnalyzer(Analyzer):
                 "size": target.size,
                 "sha256": target.sha256,
                 "magic": magic.hex(),
-                "format": _detect_format(magic),
+                "format": detect_file_format(target.real_path),
             },
         )
 
@@ -95,6 +96,7 @@ class BasicElfAnalyzer(Analyzer):
         version="1.0.0",
         description="Parse ELF identification and header fields.",
         requires=("basic.file",),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

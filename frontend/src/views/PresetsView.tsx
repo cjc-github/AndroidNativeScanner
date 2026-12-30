@@ -1,18 +1,14 @@
 import { useEffect, useState } from "react";
 import { useConsole } from "../state";
-import { Pager } from "../components/common";
-import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
-
-const SORT_OPTIONS: [string, string][] = [
-  ["name", "按名称排序"],
-  ["updated", "按更新时间排序"],
-];
+import { EmptyVal, Pager, PencilSvg, SearchInput, SortTh, TrashSvg } from "../components/common";
+import { DEFAULT_PAGE_SIZE, clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { sortRows, type SortState } from "../shared/list";
 
 export function PresetsView() {
   const s = useConsole();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const [sortKey, setSortKey] = useState("name");
+  const [sort, setSort] = useState<SortState | null>({ key: "name", dir: "asc" });
   useEffect(() => setPage(1), [s.presets]);
 
   const q = query.trim().toLowerCase();
@@ -23,14 +19,13 @@ export function PresetsView() {
       (p.capabilities || []).some((id) => id.toLowerCase().indexOf(q) >= 0)
     );
   });
-  const sorted = filtered.slice().sort((a, b) => {
-    if (sortKey === "updated") {
-      return (Number(b.updated_at) || 0) - (Number(a.updated_at) || 0);
-    }
-    return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN", { numeric: true });
+  const sorted = sortRows(filtered, sort, {
+    name: (p) => p.name,
+    mode: (p) => (p.mode === "scan" ? "全量分析" : "自定义分析项"),
+    updated: (p) => Number(p.updated_at) || 0,
   });
-  const cur = clampPage(page, sorted.length, s.pageSize);
-  const rows = sorted.slice((cur - 1) * s.pageSize, cur * s.pageSize);
+  const cur = clampPage(page, sorted.length, DEFAULT_PAGE_SIZE);
+  const rows = sorted.slice((cur - 1) * DEFAULT_PAGE_SIZE, cur * DEFAULT_PAGE_SIZE);
 
   return (
     <section className="view active" data-view="presets">
@@ -43,33 +38,17 @@ export function PresetsView() {
             </div>
           </div>
           <div className="lh-actions">
-            <input
+            <SearchInput
               id="preset-search"
-              className="search-input"
               aria-label="搜索脚本名称或能力 ID"
               placeholder="搜索脚本名称或能力 ID…"
               spellCheck={false}
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+              onValueChange={(value) => {
+                setQuery(value);
                 setPage(1);
               }}
             />
-            <select
-              className="filter-select"
-              aria-label="脚本排序方式"
-              value={sortKey}
-              onChange={(e) => {
-                setSortKey(e.target.value);
-                setPage(1);
-              }}
-            >
-              {SORT_OPTIONS.map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
             <button className="primary" type="button" onClick={() => s.openPresetModal(null)}>
               ＋ 新建脚本
             </button>
@@ -94,51 +73,84 @@ export function PresetsView() {
           </div>
         ) : (
           <>
-            {rows.map((p) => {
-              const caps =
-                p.mode === "scan"
-                  ? "全量分析：basic + advanced + security 全部已实现分析器"
-                  : "自定义分析项 " +
-                    (p.capabilities || []).length +
-                    " 项：" +
-                    ((p.capabilities || []).join("、") || "（无）");
-              return (
-                <div className="preset-admin-row" data-preset-id={p.id} key={p.id}>
-                  <div className="pa-main">
-                    <div className="pa-name">{p.name}</div>
-                    <div className="pa-meta">
-                      {caps}
-                      {p.updated_at ? (
-                        <span title={fmtEpochFull(p.updated_at)}>
-                          {" · 更新于 " + fmtEpoch(p.updated_at)}
-                        </span>
-                      ) : (
-                        ""
-                      )}
-                    </div>
-                  </div>
-                  <div className="pa-acts">
-                    <button type="button" className="small" onClick={() => s.openPresetModal(p)}>
-                      编辑
-                    </button>
-                    <button
-                      type="button"
-                      className="small danger-btn"
-                      onClick={() => s.requestDeletePreset(p)}
-                    >
-                      删除
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            <div className="p-table-wrap">
+              <table className="p-table preset-table">
+                <thead>
+                  <tr>
+                    <SortTh label="脚本名称" sortKey="name" sort={sort} onSort={setSort} />
+                    <SortTh label="分析模式" sortKey="mode" sort={sort} onSort={setSort} />
+                    <th className="c-caps">分析项</th>
+                    <SortTh label="更新时间" sortKey="updated" sort={sort} onSort={setSort} />
+                    <th className="c-actions" style={{ textAlign: "right" }}>
+                      操作
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((p) => {
+                    const isScan = p.mode === "scan";
+                    const caps = p.capabilities || [];
+                    return (
+                      <tr key={p.id} data-preset-id={p.id}>
+                        <td>
+                          <div className="pa-name">{p.name}</div>
+                        </td>
+                        <td>
+                          <span className="pa-mode">
+                            {isScan ? "全量分析" : "自定义"}
+                          </span>
+                        </td>
+                        <td className="c-caps">
+                          {isScan ? (
+                            "basic + advanced + security 全部已实现分析器"
+                          ) : caps.length ? (
+                            <>
+                              <span className="pa-count">{caps.length} 项：</span>
+                              {caps.join("、")}
+                            </>
+                          ) : (
+                            <EmptyVal />
+                          )}
+                        </td>
+                        <td
+                          className="c-time"
+                          title={p.updated_at ? fmtEpochFull(p.updated_at) : undefined}
+                        >
+                          {p.updated_at ? fmtEpoch(p.updated_at) : <EmptyVal />}
+                        </td>
+                        <td className="c-actions">
+                          <div className="row-actions">
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="编辑"
+                              aria-label="编辑"
+                              onClick={() => s.openPresetModal(p)}
+                            >
+                              <PencilSvg />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn danger-btn"
+                              title="删除"
+                              aria-label="删除"
+                              onClick={() => s.requestDeletePreset(p)}
+                            >
+                              <TrashSvg />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
             <Pager
               page={cur}
               total={sorted.length}
               label="个脚本"
-              pageSize={s.pageSize}
               onPage={setPage}
-              onPageSize={s.setPageSize}
             />
           </>
         )}

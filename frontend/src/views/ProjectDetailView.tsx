@@ -4,16 +4,38 @@ import {
   ChartSvg,
   DocSvg,
   EmptyVal,
+  EyeSvg,
   PencilSvg,
   PlusSvg,
   Pager,
   SortTh,
   StatusIconText,
+  TrashSvg,
 } from "../components/common";
 import { TaskCapsSummary } from "../components/CapabilityTree";
-import { clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
+import { DEFAULT_PAGE_SIZE, clampPage, fmtEpoch, fmtEpochFull } from "../shared/format";
 import { sortRows, type SortState } from "../shared/list";
+import { CAP_GROUPS, groupOf } from "../shared/meta";
 import type { Run, Task } from "../shared/types";
+
+function taskModuleCategories(task: Task): string[] {
+  const keys: string[] = [];
+  const add = (key: string) => {
+    if (key && keys.indexOf(key) < 0) keys.push(key);
+  };
+  const capabilities = task.capabilities || [];
+  if (capabilities.length) {
+    capabilities.forEach((id) => add(groupOf(id)));
+  } else if (task.modules) {
+    task.modules.split(",").forEach((item) => add(item.trim()));
+  }
+  const ordered = CAP_GROUPS.map((group) => group.key).filter((key) => keys.indexOf(key) >= 0);
+  const extras = keys.filter((key) => !CAP_GROUPS.some((group) => group.key === key));
+  const names = [...ordered, ...extras].map(
+    (key) => CAP_GROUPS.find((group) => group.key === key)?.name || key
+  );
+  return names.length ? names : ["全量分析"];
+}
 
 function Breadcrumb({ items }: { items: { label: string; onClick?: () => void }[] }) {
   return (
@@ -36,96 +58,6 @@ function Breadcrumb({ items }: { items: { label: string; onClick?: () => void }[
   );
 }
 
-function RunPage({ task, run }: { task: Task; run: Run }) {
-  const s = useConsole();
-  const modeLabel =
-    run.mode === "scan"
-      ? "全量分析（basic + advanced + security）"
-      : run.mode === "single"
-      ? "单能力：" + (run.capabilities || []).join(", ")
-      : "自定义分析项 " +
-        (run.capabilities || []).length +
-        " 项" +
-        (run.capabilities && run.capabilities.length ? "：" + run.capabilities.join(", ") : "");
-
-  return (
-    <section className="view active" data-view="project">
-      <Breadcrumb
-        items={[
-          { label: "项目管理", onClick: s.backToProjects },
-          { label: task.project_name || "项目", onClick: s.backToProject },
-          { label: task.name, onClick: s.backToTask },
-          { label: "实例 " + run.seq },
-        ]}
-      />
-      <div className="panel">
-        <h3 style={{ margin: "0 0 12px", fontSize: 15 }}>
-          实例 {run.seq}{" "}
-          <span className={"chip " + (run.status === "success" ? "ok" : "fail")}>
-            {run.status === "success" ? "成功" : "失败"}
-          </span>
-        </h3>
-        <div className="kv">
-          <div>
-            <div className="k">所属任务</div>
-            <div className="v">{task.name}</div>
-          </div>
-          <div>
-            <div className="k">目标</div>
-            <div className="v">{run.target_name || "—"}</div>
-          </div>
-          <div>
-            <div className="k">分析项</div>
-            <div className="v">{modeLabel}</div>
-          </div>
-          <div>
-            <div className="k">运行时间</div>
-            <div className="v">{fmtEpoch(run.created_at)}</div>
-          </div>
-          <div>
-            <div className="k">耗时</div>
-            <div className="v">
-              {typeof run.duration_ms === "number" ? (run.duration_ms / 1000).toFixed(1) + " s" : "—"}
-            </div>
-          </div>
-          <div>
-            <div className="k">分析器</div>
-            <div className="v">{run.analyzer_count} 个</div>
-          </div>
-          <div>
-            <div className="k">发现项</div>
-            <div className="v">{run.finding_count} 项</div>
-          </div>
-          <div>
-            <div className="k">退出码</div>
-            <div className="v">{typeof run.exit_code === "number" ? run.exit_code : "—"}</div>
-          </div>
-        </div>
-        {run.error_message && (
-          <div className="es-hint" style={{ marginTop: 10, color: "var(--fail)" }}>
-            失败原因：{run.error_message}
-          </div>
-        )}
-        <div className="ss-head" style={{ marginTop: 16 }}>
-          <h2>本次结果</h2>
-          <span className="ss-actions">
-            <button
-              type="button"
-              className="primary small"
-              onClick={() => void s.viewTaskRun(Number(run.id))}
-            >
-              回放完整结果
-            </button>
-          </span>
-        </div>
-        <p className="hint">
-          点击「回放完整结果」切换到分析结果视图，可查看该实例的全部分析器明细。
-        </p>
-      </div>
-    </section>
-  );
-}
-
 function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
   const s = useConsole();
   const [tab, setTab] = useState<"runs" | "info">("runs");
@@ -143,8 +75,8 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
     duration: (r) => Number(r.duration_ms) || 0,
     status: (r) => r.status || "",
   });
-  const page = clampPage(s.taskRunPage, sortedRuns.length, s.pageSize);
-  const rows = sortedRuns.slice((page - 1) * s.pageSize, page * s.pageSize);
+  const page = clampPage(s.taskRunPage, sortedRuns.length, DEFAULT_PAGE_SIZE);
+  const rows = sortedRuns.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
 
   const tabs = [
     { key: "runs" as const, label: "实例列表", count: runs.length },
@@ -279,7 +211,9 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                             <button
                               type="button"
                               className="name-link"
-                              onClick={() => s.openRunPage(r)}
+                              disabled={r.status === "running"}
+                              title={r.status === "running" ? "实例运行中，结束后可查看结果" : "查看分析结果"}
+                              onClick={() => void s.viewTaskRun(Number(r.id))}
                             >
                               实例 {r.seq}
                             </button>
@@ -306,20 +240,23 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                             <div className="row-actions">
                               <button
                                 type="button"
-                                className="small"
+                                className="icon-btn"
                                 disabled={r.status === "running"}
-                                title={r.status === "running" ? "实例运行中，结束后可查看" : undefined}
+                                title={r.status === "running" ? "实例运行中，结束后可查看" : "查看结果"}
+                                aria-label="查看结果"
                                 onClick={() => void s.viewTaskRun(Number(r.id))}
                               >
-                                查看结果
+                                <EyeSvg />
                               </button>
                               <button
                                 type="button"
-                                className="small danger-btn"
+                                className="icon-btn danger-btn"
                                 disabled={r.status === "running"}
+                                title="删除"
+                                aria-label="删除"
                                 onClick={() => s.requestDeleteRun(r)}
                               >
-                                删除
+                                <TrashSvg />
                               </button>
                             </div>
                           </td>
@@ -334,9 +271,7 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                 page={page}
                 total={sortedRuns.length}
                 label="个实例"
-                pageSize={s.pageSize}
                 onPage={s.setTaskRunPage}
-                onPageSize={s.setPageSize}
               />
             </div>
           )}
@@ -382,10 +317,6 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
 export function ProjectDetailView() {
   const s = useConsole();
   const [taskSort, setTaskSort] = useState<SortState | null>(null);
-
-  if (s.subPage && s.subRun && s.subPage.task) {
-    return <RunPage task={s.subPage.task} run={s.subRun} />;
-  }
 
   if (s.subPage) {
     if (s.subPage.task) {
@@ -434,8 +365,8 @@ export function ProjectDetailView() {
     status: (t) => t.status || "",
     created: (t) => Number(t.created_at) || 0,
   });
-  const page = clampPage(s.taskPage, sortedTasks.length, s.pageSize);
-  const rows = sortedTasks.slice((page - 1) * s.pageSize, page * s.pageSize);
+  const page = clampPage(s.taskPage, sortedTasks.length, DEFAULT_PAGE_SIZE);
+  const rows = sortedTasks.slice((page - 1) * DEFAULT_PAGE_SIZE, page * DEFAULT_PAGE_SIZE);
   const successCount = tasks.filter((t) => t.status === "success").length;
   const failureCount = tasks.length - successCount;
   const findingCount = tasks.reduce((sum, t) => sum + (Number(t.finding_count) || 0), 0);
@@ -477,9 +408,6 @@ export function ProjectDetailView() {
                 <h2>任务列表</h2>
                 <div className="lh-sub">
                   共 {tasks.length} 个任务
-                  {sortedTasks.length > s.pageSize
-                    ? " · 第 " + page + " / " + Math.max(1, Math.ceil(sortedTasks.length / s.pageSize)) + " 页"
-                    : ""}
                 </div>
               </div>
             </div>
@@ -518,7 +446,7 @@ export function ProjectDetailView() {
                     </thead>
                     <tbody>
                       {rows.map((t) => {
-                        const caps3 = (t.capabilities || []).join(", ") || t.modules || "全量分析";
+                        const caps3 = taskModuleCategories(t);
                         return (
                           <tr key={t.id}>
                             <td>
@@ -536,8 +464,16 @@ export function ProjectDetailView() {
                                   {t.name}
                                 </span>
                               )}
-                              <div className="cell-sub">
-                                {t.target_name || <EmptyVal />} · {caps3}
+                              <div className="cell-sub task-module-sub">
+                                <span className="tm-target">{t.target_name || <EmptyVal />}</span>
+                                <span className="tm-sep">·</span>
+                                <span className="tm-chips">
+                                  {caps3.map((name) => (
+                                    <span className="tm-chip" key={name}>
+                                      {name}
+                                    </span>
+                                  ))}
+                                </span>
                               </div>
                             </td>
                             <td className="c-desc">
@@ -564,10 +500,12 @@ export function ProjectDetailView() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="small danger-btn"
+                                  className="icon-btn danger-btn"
+                                  title="删除"
+                                  aria-label="删除"
                                   onClick={() => s.requestDeleteTask(t)}
                                 >
-                                  删除
+                                  <TrashSvg />
                                 </button>
                               </div>
                             </td>
@@ -581,9 +519,7 @@ export function ProjectDetailView() {
                   page={page}
                   total={sortedTasks.length}
                   label="个任务"
-                  pageSize={s.pageSize}
                   onPage={s.setTaskPage}
-                  onPageSize={s.setPageSize}
                 />
               </>
             )}

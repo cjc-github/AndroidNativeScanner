@@ -117,10 +117,6 @@ export function CapabilityTree({
                       ✓
                     </span>
                     <span className="cmd">{preset.id}</span>
-                    <span className="cn">
-                      {preset.name}
-                      {preset.brief ? " · " + preset.brief : ""}
-                    </span>
                   </div>
                 );
               })}
@@ -169,9 +165,6 @@ export function CapabilityTree({
               ✓
             </span>
             <span className="cmd">scan</span>
-            <span className="cn">
-              {SCAN_PRESET.name} · {SCAN_PRESET.brief}
-            </span>
           </div>
         </div>
       </section>

@@ -1,0 +1,195 @@
+"""PE/COFF constants and human-readable flag names."""
+
+from __future__ import annotations
+
+PE_DOS_MAGIC = b"MZ"
+PE_SIGNATURE = b"PE\x00\x00"
+
+IMAGE_FILE_MACHINE_UNKNOWN = 0x0000
+IMAGE_FILE_MACHINE_I386 = 0x014C
+IMAGE_FILE_MACHINE_ARM = 0x01C0
+IMAGE_FILE_MACHINE_ARMNT = 0x01C4
+IMAGE_FILE_MACHINE_IA64 = 0x0200
+IMAGE_FILE_MACHINE_AMD64 = 0x8664
+IMAGE_FILE_MACHINE_ARM64 = 0xAA64
+IMAGE_FILE_MACHINE_EBC = 0x0EBC
+IMAGE_FILE_MACHINE_RISCV32 = 0x5032
+IMAGE_FILE_MACHINE_RISCV64 = 0x5064
+IMAGE_FILE_MACHINE_LOONGARCH32 = 0x6232
+IMAGE_FILE_MACHINE_LOONGARCH64 = 0x6264
+
+MACHINE_NAMES: dict[int, str] = {
+    IMAGE_FILE_MACHINE_UNKNOWN: "unknown",
+    IMAGE_FILE_MACHINE_I386: "x86",
+    IMAGE_FILE_MACHINE_ARM: "ARM",
+    IMAGE_FILE_MACHINE_ARMNT: "ARM Thumb-2",
+    IMAGE_FILE_MACHINE_IA64: "IA-64",
+    IMAGE_FILE_MACHINE_AMD64: "x86-64",
+    IMAGE_FILE_MACHINE_ARM64: "ARM64",
+    IMAGE_FILE_MACHINE_EBC: "EFI Byte Code",
+    IMAGE_FILE_MACHINE_RISCV32: "RISC-V 32",
+    IMAGE_FILE_MACHINE_RISCV64: "RISC-V 64",
+    IMAGE_FILE_MACHINE_LOONGARCH32: "LoongArch 32",
+    IMAGE_FILE_MACHINE_LOONGARCH64: "LoongArch 64",
+}
+
+IMAGE_NT_OPTIONAL_HDR32_MAGIC = 0x010B
+IMAGE_NT_OPTIONAL_HDR64_MAGIC = 0x020B
+IMAGE_ROM_OPTIONAL_HDR_MAGIC = 0x0107
+
+OPTIONAL_MAGIC_NAMES: dict[int, str] = {
+    IMAGE_NT_OPTIONAL_HDR32_MAGIC: "PE32",
+    IMAGE_NT_OPTIONAL_HDR64_MAGIC: "PE32+",
+    IMAGE_ROM_OPTIONAL_HDR_MAGIC: "ROM",
+}
+
+# COFF file characteristics (IMAGE_FILE_*)
+COFF_CHARACTERISTICS: tuple[tuple[int, str], ...] = (
+    (0x0001, "RELOCS_STRIPPED"),
+    (0x0002, "EXECUTABLE_IMAGE"),
+    (0x0004, "LINE_NUMS_STRIPPED"),
+    (0x0008, "LOCAL_SYMS_STRIPPED"),
+    (0x0010, "AGGRESSIVE_WS_TRIM"),
+    (0x0020, "LARGE_ADDRESS_AWARE"),
+    (0x0080, "BYTES_REVERSED_LO"),
+    (0x0100, "32BIT_MACHINE"),
+    (0x0200, "DEBUG_STRIPPED"),
+    (0x0400, "REMOVABLE_RUN_FROM_SWAP"),
+    (0x0800, "NET_RUN_FROM_SWAP"),
+    (0x1000, "SYSTEM"),
+    (0x2000, "DLL"),
+    (0x4000, "UP_SYSTEM_ONLY"),
+    (0x8000, "BYTES_REVERSED_HI"),
+)
+
+IMAGE_FILE_DLL = 0x2000
+
+# DLL characteristics (IMAGE_DLLCHARACTERISTICS_*)
+DLLCHAR_HIGH_ENTROPY_VA = 0x0020
+DLLCHAR_DYNAMIC_BASE = 0x0040
+DLLCHAR_FORCE_INTEGRITY = 0x0080
+DLLCHAR_NX_COMPAT = 0x0100
+DLLCHAR_NO_ISOLATION = 0x0200
+DLLCHAR_NO_SEH = 0x0400
+DLLCHAR_NO_BIND = 0x0800
+DLLCHAR_APP_CONTAINER = 0x1000
+DLLCHAR_WDM_DRIVER = 0x2000
+DLLCHAR_GUARD_CF = 0x4000
+DLLCHAR_TERMINAL_SERVER_AWARE = 0x8000
+
+DLL_CHARACTERISTICS: tuple[tuple[int, str], ...] = (
+    (DLLCHAR_HIGH_ENTROPY_VA, "HIGH_ENTROPY_VA"),
+    (DLLCHAR_DYNAMIC_BASE, "DYNAMIC_BASE"),
+    (DLLCHAR_FORCE_INTEGRITY, "FORCE_INTEGRITY"),
+    (DLLCHAR_NX_COMPAT, "NX_COMPAT"),
+    (DLLCHAR_NO_ISOLATION, "NO_ISOLATION"),
+    (DLLCHAR_NO_SEH, "NO_SEH"),
+    (DLLCHAR_NO_BIND, "NO_BIND"),
+    (DLLCHAR_APP_CONTAINER, "APP_CONTAINER"),
+    (DLLCHAR_WDM_DRIVER, "WDM_DRIVER"),
+    (DLLCHAR_GUARD_CF, "GUARD_CF"),
+    (DLLCHAR_TERMINAL_SERVER_AWARE, "TERMINAL_SERVER_AWARE"),
+)
+
+SUBSYSTEM_NAMES: dict[int, str] = {
+    0: "unknown",
+    1: "Native",
+    2: "Windows GUI",
+    3: "Windows CUI",
+    5: "OS/2 CUI",
+    7: "POSIX CUI",
+    8: "Native Windows",
+    9: "Windows CE GUI",
+    10: "EFI Application",
+    11: "EFI Boot Service Driver",
+    12: "EFI Runtime Driver",
+    13: "EFI ROM",
+    14: "Xbox",
+    16: "Windows Boot Application",
+}
+
+# Section characteristics (IMAGE_SCN_*)
+SCN_CNT_CODE = 0x00000020
+SCN_CNT_INITIALIZED_DATA = 0x00000040
+SCN_CNT_UNINITIALIZED_DATA = 0x00000080
+SCN_LNK_INFO = 0x00000200
+SCN_LNK_REMOVE = 0x00000800
+SCN_LNK_COMDAT = 0x00001000
+SCN_GPREL = 0x00008000
+SCN_MEM_PURGEABLE = 0x00020000
+SCN_MEM_LOCKED = 0x00040000
+SCN_MEM_PRELOAD = 0x00080000
+SCN_LNK_NRELOC_OVFL = 0x01000000
+SCN_MEM_DISCARDABLE = 0x02000000
+SCN_MEM_NOT_CACHED = 0x04000000
+SCN_MEM_NOT_PAGED = 0x08000000
+SCN_MEM_SHARED = 0x10000000
+SCN_MEM_EXECUTE = 0x20000000
+SCN_MEM_READ = 0x40000000
+SCN_MEM_WRITE = 0x80000000
+
+SECTION_CHARACTERISTICS: tuple[tuple[int, str], ...] = (
+    (SCN_CNT_CODE, "CODE"),
+    (SCN_CNT_INITIALIZED_DATA, "INITIALIZED_DATA"),
+    (SCN_CNT_UNINITIALIZED_DATA, "UNINITIALIZED_DATA"),
+    (SCN_LNK_INFO, "LNK_INFO"),
+    (SCN_LNK_REMOVE, "LNK_REMOVE"),
+    (SCN_LNK_COMDAT, "LNK_COMDAT"),
+    (SCN_GPREL, "GPREL"),
+    (SCN_MEM_PURGEABLE, "MEM_PURGEABLE"),
+    (SCN_MEM_LOCKED, "MEM_LOCKED"),
+    (SCN_MEM_PRELOAD, "MEM_PRELOAD"),
+    (SCN_LNK_NRELOC_OVFL, "LNK_NRELOC_OVFL"),
+    (SCN_MEM_DISCARDABLE, "MEM_DISCARDABLE"),
+    (SCN_MEM_NOT_CACHED, "MEM_NOT_CACHED"),
+    (SCN_MEM_NOT_PAGED, "MEM_NOT_PAGED"),
+    (SCN_MEM_SHARED, "MEM_SHARED"),
+    (SCN_MEM_EXECUTE, "MEM_EXECUTE"),
+    (SCN_MEM_READ, "MEM_READ"),
+    (SCN_MEM_WRITE, "MEM_WRITE"),
+)
+
+DATA_DIRECTORY_NAMES: tuple[str, ...] = (
+    "export",
+    "import",
+    "resource",
+    "exception",
+    "security",
+    "base_relocation",
+    "debug",
+    "architecture",
+    "global_ptr",
+    "tls",
+    "load_config",
+    "bound_import",
+    "iat",
+    "delay_import",
+    "clr_runtime",
+    "reserved",
+)
+
+EXPORT_DIRECTORY = 0
+IMPORT_DIRECTORY = 1
+RESOURCE_DIRECTORY = 2
+SECURITY_DIRECTORY = 4
+DEBUG_DIRECTORY = 6
+TLS_DIRECTORY = 9
+CLR_RUNTIME_DIRECTORY = 14
+
+DEBUG_TYPE_CODEVIEW = 2
+
+
+def decode_flags(value: int, table: tuple[tuple[int, str], ...]) -> tuple[str, ...]:
+    """Return the names of every flag bit present in ``value``."""
+    return tuple(name for bit, name in table if value & bit)
+
+
+def section_permissions(characteristics: int) -> str:
+    """Render section permission bits like ``r-x``."""
+    return "".join(
+        (
+            "r" if characteristics & SCN_MEM_READ else "-",
+            "w" if characteristics & SCN_MEM_WRITE else "-",
+            "x" if characteristics & SCN_MEM_EXECUTE else "-",
+        )
+    )

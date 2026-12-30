@@ -6,6 +6,7 @@ from os import walk
 from pathlib import Path
 
 from ..core.models import AnalysisTarget
+from ..infrastructure.formats import detect_file_format
 
 
 class TargetResolutionError(ValueError):
@@ -91,6 +92,7 @@ class TargetResolver:
             name=candidate.name,
             size=real_path.stat().st_size,
             sha256=digest.hexdigest(),
+            file_type=detect_file_format(real_path),
         )
 
     def _expand_directory(

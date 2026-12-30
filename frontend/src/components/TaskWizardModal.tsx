@@ -10,19 +10,33 @@ export function TaskWizardModal() {
   const [dragging, setDragging] = useState(false);
   const [sampleIndex, setSampleIndex] = useState("");
   const [presetName, setPresetName] = useState("");
+  const [targetTab, setTargetTab] = useState<"upload" | "existing">("upload");
 
   const hasProject = !!s.currentProjectId;
   const hasCaps = s.capabilities.length > 0;
   const ready =
     hasProject &&
     !!s.target &&
+    !!s.targetName.trim() &&
     !!s.health &&
     !s.running &&
     (s.mode === "scan" || hasCaps);
+  const nextStep = () => {
+    if (!s.target) {
+      s.showError("请先选择目标文件");
+      return;
+    }
+    if (!s.targetName.trim()) {
+      s.showError("请填写目标名称");
+      return;
+    }
+    s.setWizardStep(2);
+  };
   let runStatus = "";
   if (s.running) runStatus = "分析中…";
   else if (!hasProject) runStatus = "请先在项目详情里创建任务";
   else if (!s.target) runStatus = "请选择目标文件";
+  else if (!s.targetName.trim()) runStatus = "请填写目标名称";
   else if (!s.health) runStatus = "本地服务未连接，无法运行";
   else if (s.mode !== "scan" && !hasCaps) runStatus = "请至少勾选一项分析能力";
   else if (s.mode === "scan") runStatus = "就绪：全量分析（basic + advanced + security）";
@@ -73,92 +87,157 @@ export function TaskWizardModal() {
               <small>全量分析 / 自定义分析项</small>
             </div>
           </div>
-          <div className="w-task-name">
-            <label className="form-label" htmlFor="task-name">
-              任务名称
-            </label>
-            <input
-              id="task-name"
-              placeholder="可选，默认自动生成"
-              spellCheck={false}
-              value={s.taskName}
-              onChange={(e) => s.setTaskName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter") return;
-                if (s.wizardStep === 1) {
-                  if (!s.target) s.showError("请先选择目标文件");
-                  else s.setWizardStep(2);
-                } else if (ready) {
-                  void s.runAnalysis();
-                }
-              }}
-            />
-            <label className="form-label" htmlFor="task-description" style={{ marginTop: 10 }}>
-              任务描述
-            </label>
-            <textarea
-              id="task-description"
-              rows={2}
-              placeholder="选填，记录本次分析目的"
-              spellCheck={false}
-              value={s.taskDescription}
-              onChange={(e) => s.setTaskDescription(e.target.value)}
-            />
-          </div>
         </aside>
 
         <div className="wizard-main">
           <div className={"w-panel" + (s.wizardStep === 1 ? " active" : "")}>
             <h3>选择目标</h3>
-            <div
-              id="dropzone"
-              className={dragging ? "drag" : undefined}
-              title="点击选择 .so 文件"
-              onClick={() => fileRef.current?.click()}
-              onDragEnter={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={(e) => {
-                e.preventDefault();
-                setDragging(false);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                const file = e.dataTransfer.files && e.dataTransfer.files[0];
-                if (file) s.setUploadTarget(file);
-              }}
-            >
-              <span className="big">拖拽 .so / ELF 到这里</span>
-              或点击选择文件（仅在本地内存与临时文件中处理，不会外传）
+            <div className="target-tabs" role="tablist" aria-label="目标来源">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={targetTab === "upload"}
+                className={"target-tab" + (targetTab === "upload" ? " active" : "")}
+                onClick={() => setTargetTab("upload")}
+              >
+                拖拽上传
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={targetTab === "existing"}
+                className={"target-tab" + (targetTab === "existing" ? " active" : "")}
+                onClick={() => setTargetTab("existing")}
+              >
+                使用已有数据
+              </button>
             </div>
-            <input
-              type="file"
-              id="file-input"
-              accept=".so,.elf,.o,.dylib,.bin"
-              hidden
-              ref={fileRef}
-              onChange={(e) => {
-                const file = e.target.files && e.target.files[0];
-                if (file) s.setUploadTarget(file);
-                e.target.value = "";
-              }}
-            />
-            <label className="form-label" htmlFor="target-name">
-              目标名称
-            </label>
-            <input
-              id="target-name"
-              placeholder="默认取 SO 文件名"
-              spellCheck={false}
-              value={s.targetName}
-              onChange={(e) => s.setTargetName(e.target.value)}
-            />
+
+            {targetTab === "upload" ? (
+              <div className="target-tab-panel" role="tabpanel">
+                <div
+                  id="dropzone"
+                  className={dragging ? "drag" : undefined}
+                  title="点击选择文件"
+                  onClick={() => fileRef.current?.click()}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    const file = e.dataTransfer.files && e.dataTransfer.files[0];
+                    if (file) s.setUploadTarget(file);
+                  }}
+                >
+                  <span className="big">拖拽 .so / .elf / .dll / .exe 到这里</span>
+                  或点击选择文件（仅在本地处理，不会外传）
+                </div>
+                <input
+                  type="file"
+                  id="file-input"
+                  accept=".so,.elf,.o,.dylib,.bin,.dll,.exe,.sys"
+                  hidden
+                  ref={fileRef}
+                  onChange={(e) => {
+                    const file = e.target.files && e.target.files[0];
+                    if (file) s.setUploadTarget(file);
+                    e.target.value = "";
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="target-tab-panel" role="tabpanel">
+                <div className="or">使用验证样本或服务器路径</div>
+                <div className="row">
+                  <select
+                    aria-label="验证样本"
+                    value={sampleIndex}
+                    onChange={(e) => setSampleIndex(e.target.value)}
+                  >
+                    {s.samples.length ? (
+                      <>
+                        <option value="">— 选择 in/ 目录样本（{s.samples.length} 个）—</option>
+                        {s.samples.map((sample, i) => (
+                          <option value={String(i)} key={sample.name + i}>
+                            {sample.name} · {fmtBytes(sample.size)}
+                          </option>
+                        ))}
+                      </>
+                    ) : (
+                      <option value="">（in/ 目录没有样本）</option>
+                    )}
+                  </select>
+                  <button
+                    className="small"
+                    type="button"
+                    disabled={sampleIndex === ""}
+                    onClick={() => s.useSelectedSample(Number(sampleIndex))}
+                  >
+                    使用样本
+                  </button>
+                </div>
+                <div className="row">
+                  <input
+                    id="path-input"
+                    placeholder="服务器绝对路径（文件或目录），如 E:/libs"
+                    spellCheck={false}
+                    value={s.pathValue}
+                    onChange={(e) => s.setPathValue(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") s.useTypedPath();
+                    }}
+                  />
+                  <button className="small" type="button" onClick={s.useTypedPath}>
+                    使用路径
+                  </button>
+                </div>
+                <div className="row">
+                  <input
+                    id="include-input"
+                    placeholder="只分析匹配的文件，如 *.so / *.dll（可留空）"
+                    spellCheck={false}
+                    value={s.include}
+                    onChange={(e) => s.setInclude(e.target.value)}
+                  />
+                  <input
+                    id="exclude-input"
+                    placeholder="排除匹配的文件，如 *test*（可留空）"
+                    spellCheck={false}
+                    value={s.exclude}
+                    onChange={(e) => s.setExclude(e.target.value)}
+                  />
+                </div>
+                <p className="hint">
+                  填目录时会展开其中的文件批量分析，规则与命令行 <code>--include</code>/
+                  <code>--exclude</code> 一致。
+                </p>
+              </div>
+            )}
+
+            <div className="w-field" style={{ marginTop: 14 }}>
+              <label className="form-label" htmlFor="target-name">
+                目标名称 <span className="req" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="target-name"
+                required
+                aria-required="true"
+                placeholder="默认取目标文件名"
+                spellCheck={false}
+                value={s.targetName}
+                onChange={(e) => s.setTargetName(e.target.value)}
+              />
+            </div>
             {s.target && (
               <div id="target-chip">
                 <span className="tc-ico" aria-hidden="true">
@@ -174,73 +253,20 @@ export function TaskWizardModal() {
                 </button>
               </div>
             )}
-            <details className="more-src">
-              <summary>使用已有数据（样本 / 服务器路径）</summary>
-              <div className="or">或使用服务器上的文件</div>
-              <div className="row">
-                <select
-                  aria-label="验证样本"
-                  value={sampleIndex}
-                  onChange={(e) => setSampleIndex(e.target.value)}
-                >
-                  {s.samples.length ? (
-                    <>
-                      <option value="">— 选择 in/ 目录样本（{s.samples.length} 个）—</option>
-                      {s.samples.map((sample, i) => (
-                        <option value={String(i)} key={sample.name + i}>
-                          {sample.name} · {fmtBytes(sample.size)}
-                        </option>
-                      ))}
-                    </>
-                  ) : (
-                    <option value="">（in/ 目录没有样本）</option>
-                  )}
-                </select>
-                <button
-                  className="small"
-                  type="button"
-                  disabled={sampleIndex === ""}
-                  onClick={() => s.useSelectedSample(Number(sampleIndex))}
-                >
-                  使用样本
-                </button>
-              </div>
-              <div className="row">
-                <input
-                  id="path-input"
-                  placeholder="服务器绝对路径（文件或目录），如 E:/libs"
-                  spellCheck={false}
-                  value={s.pathValue}
-                  onChange={(e) => s.setPathValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") s.useTypedPath();
-                  }}
-                />
-                <button className="small" type="button" onClick={s.useTypedPath}>
-                  使用路径
-                </button>
-              </div>
-              <div className="row">
-                <input
-                  id="include-input"
-                  placeholder="只分析匹配的文件，如 *.so（可留空）"
-                  spellCheck={false}
-                  value={s.include}
-                  onChange={(e) => s.setInclude(e.target.value)}
-                />
-                <input
-                  id="exclude-input"
-                  placeholder="排除匹配的文件，如 *test*（可留空）"
-                  spellCheck={false}
-                  value={s.exclude}
-                  onChange={(e) => s.setExclude(e.target.value)}
-                />
-              </div>
-              <p className="hint">
-                填目录时会展开其中的文件批量分析，规则与命令行 <code>--include</code>/
-                <code>--exclude</code> 一致。
-              </p>
-            </details>
+
+            <div className="w-field" style={{ marginTop: 14 }}>
+              <label className="form-label" htmlFor="task-description">
+                任务描述
+              </label>
+              <textarea
+                id="task-description"
+                rows={3}
+                placeholder="选填，记录本次分析目的"
+                spellCheck={false}
+                value={s.taskDescription}
+                onChange={(e) => s.setTaskDescription(e.target.value)}
+              />
+            </div>
           </div>
 
           <div className={"w-panel" + (s.wizardStep === 2 ? " active" : "")}>
@@ -357,13 +383,7 @@ export function TaskWizardModal() {
           <button
             type="button"
             className="small"
-            onClick={() => {
-              if (!s.target) {
-                s.showError("请先选择目标文件");
-                return;
-              }
-              s.setWizardStep(2);
-            }}
+            onClick={nextStep}
           >
             下一步
           </button>

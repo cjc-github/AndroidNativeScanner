@@ -4,7 +4,6 @@ export type ConsoleRoute =
   | { kind: "view"; view: ViewName }
   | { kind: "project"; id: number }
   | { kind: "task"; id: number }
-  | { kind: "run"; id: number }
   | { kind: "runResult"; id: number };
 
 function parseId(value: string | undefined): number | null {
@@ -33,7 +32,7 @@ export function parseRoute(pathname: string): ConsoleRoute {
     if (id !== null) {
       if (head === "project") return { kind: "project", id };
       if (head === "task") return { kind: "task", id };
-      if (head === "run") return { kind: "run", id };
+      if (head === "run") return { kind: "runResult", id };
     }
   }
 
@@ -71,8 +70,6 @@ export function routePath(route: ConsoleRoute): string {
       return "/project/" + route.id;
     case "task":
       return "/task/" + route.id;
-    case "run":
-      return "/run/" + route.id;
     case "runResult":
       return "/run/" + route.id + "/result";
   }

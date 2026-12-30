@@ -28,6 +28,7 @@ class AutomationBinaryDiffAnalyzer(Analyzer):
         # A two-input diff is only meaningful when both paths are configured;
         # a plain single-target scan must never pull it in by default.
         default_enabled=False,
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

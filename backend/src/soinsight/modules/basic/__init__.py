@@ -5,9 +5,10 @@ from ..model import CapabilityDefinition, ModuleDefinition
 MODULE = ModuleDefinition(
     id="basic",
     name="基础分析",
-    description="建立二进制、ELF、代码结构和统一 IR 的基础事实。",
+    description="建立二进制、ELF/PE、代码结构和统一 IR 的基础事实。",
     capabilities=(
         CapabilityDefinition("basic.file", "file", "文件分析", "文件属性、指纹、Magic 与基础识别。"),
+        CapabilityDefinition("basic.pe", "pe", "PE / DLL 解析", "PE/DLL 头、节表、导入导出表、资源、调试路径与安全标志。"),
         CapabilityDefinition("basic.elf", "elf", "ELF 解析", "ELF Header、Section、Segment 等静态结构。"),
         CapabilityDefinition("basic.symbols", "symbols", "Symbol 解析", "导入、导出符号与符号属性。"),
         CapabilityDefinition("basic.dwarf", "dwarf", "DWARF 解析", "调试信息、源码位置、类型和变量信息。"),

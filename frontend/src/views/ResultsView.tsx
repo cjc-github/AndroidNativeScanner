@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConsole } from "../state";
-import { CopyButton, KV, Pager, type KVRow } from "../components/common";
+import { CopyButton, KV, Pager, SearchInput, type KVRow } from "../components/common";
 import {
   CAP_GROUPS,
   CAP_META,
@@ -16,6 +16,7 @@ import {
 } from "../shared/meta";
 import {
   baseFileName,
+  DEFAULT_PAGE_SIZE,
   clampPage,
   copyText,
   downloadCsv,
@@ -130,11 +131,17 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
   };
   if (cur) {
     const capList = cur.capabilities || [];
+    const groupedCaps = CAP_GROUPS.map((group) => {
+      const items = capList.filter((id) => groupOf(id) === group.key);
+      if (!items.length) return "";
+      const names = items.map((id) => CAP_META[id]?.name || id);
+      return group.name + "：" + names.join("、");
+    }).filter(Boolean);
     const modeText =
       cur.mode === "scan"
         ? "全量分析（basic + advanced + security）"
-        : capList.length
-        ? "自定义分析项：" + capList.join(", ")
+        : groupedCaps.length
+        ? groupedCaps.join("\n")
         : cur.modules || "—";
     rows.push(["实例", "第 " + cur.seq + " 次运行" + (cur.status === "success" ? "（成功）" : cur.status === "running" ? "（运行中）" : "（失败）")]);
     rows.push(["分析项", modeText]);
@@ -185,7 +192,7 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
             <div key={r[0]}>
               <span className="k">{r[0]}</span>
               <span
-                className={"v " + (r[2] || "")}
+                className={"v " + (r[2] || "") + (r[0] === "分析项" ? " pre-line" : "")}
                 style={r[3] ? { color: "var(--fail)" } : undefined}
               >
                 {r[0] === "等价命令" && command ? (
@@ -232,15 +239,14 @@ function SummaryPanel({ scan }: { scan: ScanResult }) {
   );
 }
 
-const FINDINGS_PAGE_SIZE = 8;
 
 function FindingsTable({ findings }: { findings: Finding[] }) {
   const s = useConsole();
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [findings]);
-  const pages = Math.max(1, Math.ceil(findings.length / FINDINGS_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(findings.length / DEFAULT_PAGE_SIZE));
   const cur = Math.min(Math.max(1, page), pages);
-  const rows = findings.slice((cur - 1) * FINDINGS_PAGE_SIZE, cur * FINDINGS_PAGE_SIZE);
+  const rows = findings.slice((cur - 1) * DEFAULT_PAGE_SIZE, cur * DEFAULT_PAGE_SIZE);
 
   const exportCsv = () => {
     const result = s.response?.payload?.result;
@@ -291,7 +297,7 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
                 const conf = f.confidence || "low";
                 return (
                   <tr key={(f.rule_id || "") + i}>
-                    <td className="num">{(cur - 1) * FINDINGS_PAGE_SIZE + i + 1}</td>
+                    <td className="num">{(cur - 1) * DEFAULT_PAGE_SIZE + i + 1}</td>
                     <td className="id">{f.rule_id || "—"}</td>
                     <td className="desc">{findingCnMessage(f)}</td>
                     <td>
@@ -325,7 +331,6 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
           page={cur}
           total={findings.length}
           label="条发现项"
-          pageSize={FINDINGS_PAGE_SIZE}
           onPage={setPage}
         />
       )}
@@ -333,14 +338,13 @@ function FindingsTable({ findings }: { findings: Finding[] }) {
   );
 }
 
-const DIAG_PAGE_SIZE = 10;
 
 function DiagnosticsTable({ diagnostics }: { diagnostics: Diagnostic[] }) {
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [diagnostics]);
-  const pages = Math.max(1, Math.ceil(diagnostics.length / DIAG_PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(diagnostics.length / DEFAULT_PAGE_SIZE));
   const cur = Math.min(Math.max(1, page), pages);
-  const rows = diagnostics.slice((cur - 1) * DIAG_PAGE_SIZE, cur * DIAG_PAGE_SIZE);
+  const rows = diagnostics.slice((cur - 1) * DEFAULT_PAGE_SIZE, cur * DEFAULT_PAGE_SIZE);
 
   return (
     <div className="sum-section">
@@ -376,7 +380,7 @@ function DiagnosticsTable({ diagnostics }: { diagnostics: Diagnostic[] }) {
                   "提示";
                 return (
                   <tr key={i}>
-                    <td className="num">{(cur - 1) * DIAG_PAGE_SIZE + i + 1}</td>
+                    <td className="num">{(cur - 1) * DEFAULT_PAGE_SIZE + i + 1}</td>
                     <td>
                       <span className={"chip " + cls}>{lvlText}</span>
                     </td>
@@ -401,7 +405,6 @@ function DiagnosticsTable({ diagnostics }: { diagnostics: Diagnostic[] }) {
           page={cur}
           total={diagnostics.length}
           label="条诊断"
-          pageSize={DIAG_PAGE_SIZE}
           onPage={setPage}
         />
       )}
@@ -556,11 +559,10 @@ interface SymbolsData {
   [key: string]: unknown;
 }
 
-const SYMBOLS_PAGE_SIZE = 20;
 
 function SymbolsData({ d }: { d: SymbolsData }) {
   const s = useConsole();
-  const [q, setQ] = useState("");
+  const [query, setQuery] = useState("");
   const [lang, setLang] = useState("all");
   const [page, setPage] = useState(1);
 
@@ -570,6 +572,7 @@ function SymbolsData({ d }: { d: SymbolsData }) {
   all.forEach((f) => {
     langCount[f.language || ""] = (langCount[f.language || ""] || 0) + 1;
   });
+  const q = query.trim().toLowerCase();
   const filtered = all.filter((f) => {
     if (lang !== "all" && f.language !== lang) return false;
     if (q) {
@@ -578,9 +581,9 @@ function SymbolsData({ d }: { d: SymbolsData }) {
     }
     return true;
   });
-  const cur = clampPage(page, filtered.length, SYMBOLS_PAGE_SIZE);
-  const start = (cur - 1) * SYMBOLS_PAGE_SIZE;
-  const rows = filtered.slice(start, start + SYMBOLS_PAGE_SIZE);
+  const cur = clampPage(page, filtered.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const rows = filtered.slice(start, start + DEFAULT_PAGE_SIZE);
   const c = d.counts || {};
 
   const exportCsv = () => {
@@ -619,13 +622,13 @@ function SymbolsData({ d }: { d: SymbolsData }) {
         )}
       </div>
       <div className="sym-tools" data-for="basic.symbols">
-        <input
-          type="search"
+        <SearchInput
+          wrapperClassName="sym-search"
           placeholder="搜索符号名 / 签名…"
           aria-label="搜索符号"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value.trim().toLowerCase());
+          value={query}
+          onValueChange={(value) => {
+            setQuery(value);
             setPage(1);
           }}
         />
@@ -706,7 +709,6 @@ function SymbolsData({ d }: { d: SymbolsData }) {
           page={cur}
           total={filtered.length}
           label="个符号"
-          pageSize={SYMBOLS_PAGE_SIZE}
           onPage={setPage}
         />
       )}
@@ -724,16 +726,15 @@ interface JniRegistration {
   array_slot?: string | number;
 }
 
-const JNI_PAGE_SIZE = 10;
 
 function JniData({ d }: { d: Record<string, unknown> }) {
   const rawRegs = d.dynamic_registrations;
   const regs = (rawRegs || []) as JniRegistration[];
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [rawRegs]);
-  const cur = clampPage(page, regs.length, JNI_PAGE_SIZE);
-  const start = (cur - 1) * JNI_PAGE_SIZE;
-  const rows = regs.slice(start, start + JNI_PAGE_SIZE);
+  const cur = clampPage(page, regs.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const rows = regs.slice(start, start + DEFAULT_PAGE_SIZE);
   return (
     <>
       <div className="counts">
@@ -789,7 +790,6 @@ function JniData({ d }: { d: Record<string, unknown> }) {
             page={cur}
             total={regs.length}
             label="条动态注册"
-            pageSize={JNI_PAGE_SIZE}
             onPage={setPage}
           />
         </>
@@ -814,7 +814,6 @@ interface DwarfFunction {
   decl_line?: number;
 }
 
-const DWARF_PAGE_SIZE = 20;
 
 function DwarfData({ d }: { d: Record<string, unknown> }) {
   const rawFunctions = d.functions;
@@ -830,9 +829,9 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
     );
   }
   const all = (rawFunctions || []) as DwarfFunction[];
-  const cur = clampPage(page, all.length, DWARF_PAGE_SIZE);
-  const start = (cur - 1) * DWARF_PAGE_SIZE;
-  const rows = all.slice(start, start + DWARF_PAGE_SIZE);
+  const cur = clampPage(page, all.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const rows = all.slice(start, start + DEFAULT_PAGE_SIZE);
   return (
     <>
       <KV
@@ -881,7 +880,6 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
           page={cur}
           total={all.length}
           label="个函数"
-          pageSize={DWARF_PAGE_SIZE}
           onPage={setPage}
         />
       )}
@@ -889,16 +887,15 @@ function DwarfData({ d }: { d: Record<string, unknown> }) {
   );
 }
 
-const DANGEROUS_API_PAGE_SIZE = 20;
 
 function DangerousApiData({ d }: { d: Record<string, unknown> }) {
   const rawApis = d.matched_apis;
   const allApis = (rawApis || []) as string[];
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [rawApis]);
-  const cur = clampPage(page, allApis.length, DANGEROUS_API_PAGE_SIZE);
-  const start = (cur - 1) * DANGEROUS_API_PAGE_SIZE;
-  const matched = allApis.slice(start, start + DANGEROUS_API_PAGE_SIZE).map((a) => (
+  const cur = clampPage(page, allApis.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const matched = allApis.slice(start, start + DEFAULT_PAGE_SIZE).map((a) => (
     <span className="chip warn mono" key={a}>
       {a}
     </span>
@@ -927,7 +924,6 @@ function DangerousApiData({ d }: { d: Record<string, unknown> }) {
             page={cur}
             total={allApis.length}
             label="个命中 API"
-            pageSize={DANGEROUS_API_PAGE_SIZE}
             onPage={setPage}
           />
         </>
@@ -943,7 +939,6 @@ interface StringsData {
   [key: string]: unknown;
 }
 
-const STRINGS_PAGE_SIZE = 10;
 
 function StringsData({ d }: { d: StringsData }) {
   const [page, setPage] = useState(1);
@@ -967,9 +962,9 @@ function StringsData({ d }: { d: StringsData }) {
     return out;
   }, [classified]);
   useEffect(() => setPage(1), [rows]);
-  const cur = clampPage(page, rows.length, STRINGS_PAGE_SIZE);
-  const start = (cur - 1) * STRINGS_PAGE_SIZE;
-  const visible = rows.slice(start, start + STRINGS_PAGE_SIZE);
+  const cur = clampPage(page, rows.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const visible = rows.slice(start, start + DEFAULT_PAGE_SIZE);
   return (
     <>
       <div>
@@ -1023,9 +1018,355 @@ function StringsData({ d }: { d: StringsData }) {
           page={cur}
           total={rows.length}
           label="条分类命中"
-          pageSize={STRINGS_PAGE_SIZE}
           onPage={setPage}
         />
+      )}
+    </>
+  );
+}
+
+interface PeSectionRow {
+  name?: string;
+  virtual_address?: string;
+  virtual_size?: number;
+  raw_pointer?: string;
+  raw_size?: number;
+  permissions?: string;
+  flags?: string[];
+}
+
+interface PeImportFunction {
+  name?: string | null;
+  ordinal?: number | null;
+  hint?: number | null;
+  thunk_rva?: string | null;
+}
+
+interface PeImportGroup {
+  dll?: string;
+  functions?: PeImportFunction[];
+}
+
+interface PeExportFunction {
+  name?: string | null;
+  ordinal?: number;
+  rva?: string;
+  forwarder?: string | null;
+}
+
+interface PeDataShape extends Record<string, unknown> {
+  format?: string;
+  machine?: string;
+  is_dll?: boolean;
+  timestamp_iso?: string | null;
+  subsystem?: string;
+  entry_point?: string;
+  image_base?: string;
+  size_of_image?: number;
+  size_of_headers?: number;
+  linker_version?: string;
+  pdb_path?: string | null;
+  counts?: Record<string, number>;
+  security_flags?: Record<string, boolean>;
+  sections?: PeSectionRow[];
+  imports?: PeImportGroup[];
+  exports?: { dll_name?: string | null; functions?: PeExportFunction[] };
+  resources?: Record<string, unknown>[];
+}
+
+function PeData({ d }: { d: PeDataShape }) {
+  const s = useConsole();
+  const counts = d.counts || {};
+  const flags = d.security_flags || {};
+  const sections = d.sections || [];
+  const imports = d.imports || [];
+  const exportsTable = d.exports || {};
+  const exportFunctions = exportsTable.functions || [];
+  const resources = d.resources || [];
+  const [sectionPage, setSectionPage] = useState(1);
+  const [importPage, setImportPage] = useState(1);
+  const [exportPage, setExportPage] = useState(1);
+  const [resourcePage, setResourcePage] = useState(1);
+  const sectionCur = clampPage(sectionPage, sections.length, DEFAULT_PAGE_SIZE);
+  const importCur = clampPage(importPage, imports.length, DEFAULT_PAGE_SIZE);
+  const exportCur = clampPage(exportPage, exportFunctions.length, DEFAULT_PAGE_SIZE);
+  const resourceCur = clampPage(resourcePage, resources.length, DEFAULT_PAGE_SIZE);
+  const sectionRows = sections.slice(
+    (sectionCur - 1) * DEFAULT_PAGE_SIZE,
+    sectionCur * DEFAULT_PAGE_SIZE
+  );
+  const importRows = imports.slice(
+    (importCur - 1) * DEFAULT_PAGE_SIZE,
+    importCur * DEFAULT_PAGE_SIZE
+  );
+  const exportRows = exportFunctions.slice(
+    (exportCur - 1) * DEFAULT_PAGE_SIZE,
+    exportCur * DEFAULT_PAGE_SIZE
+  );
+  const resourceRows = resources.slice(
+    (resourceCur - 1) * DEFAULT_PAGE_SIZE,
+    resourceCur * DEFAULT_PAGE_SIZE
+  );
+  const base = baseFileName(s.target?.name);
+  const exportSectionsCsv = () =>
+    downloadCsv(
+      base + ".pe-sections.csv",
+      ["名称", "虚拟地址", "虚拟大小", "文件偏移", "文件大小", "权限", "特性"],
+      sections.map((sec) => [
+        sec.name || "",
+        sec.virtual_address || "",
+        sec.virtual_size ?? "",
+        sec.raw_pointer || "",
+        sec.raw_size ?? "",
+        sec.permissions || "",
+        (sec.flags || []).join("、"),
+      ])
+    );
+  const exportImportsCsv = () => {
+    const rows: unknown[][] = [];
+    imports.forEach((group) => {
+      (group.functions || []).forEach((fn) => {
+        rows.push([
+          group.dll || "",
+          fn.name || "ordinal_" + fn.ordinal,
+          fn.ordinal ?? "",
+          fn.hint ?? "",
+          fn.thunk_rva || "",
+        ]);
+      });
+    });
+    downloadCsv(
+      base + ".pe-imports.csv",
+      ["DLL", "函数", "序号", "Hint", "Thunk RVA"],
+      rows
+    );
+  };
+  const exportExportsCsv = () =>
+    downloadCsv(
+      base + ".pe-exports.csv",
+      ["序号", "名称", "RVA", "转发目标"],
+      exportFunctions.map((fn) => [
+        fn.ordinal ?? "",
+        fn.name || "",
+        fn.rva || "",
+        fn.forwarder || "",
+      ])
+    );
+  const exportResourcesCsv = () =>
+    downloadCsv(
+      base + ".pe-resources.csv",
+      ["类型", "名称", "语言", "RVA", "大小"],
+      resources.map((res) => [
+        String(res.type ?? ""),
+        String(res.name ?? ""),
+        String(res.language ?? ""),
+        String(res.rva ?? ""),
+        String(res.size ?? ""),
+      ])
+    );
+  const tableHead = (title: string, onExport: () => void) => (
+    <div className="pe-table-head">
+      <h4>{title}</h4>
+      <button
+        type="button"
+        className="small"
+        title={"导出" + title + " CSV"}
+        onClick={onExport}
+      >
+        导出 CSV
+      </button>
+    </div>
+  );
+  const flagChip = (label: string, on?: boolean) => (
+    <span className={"chip " + (on ? "ok" : "warn")} key={label}>
+      {label} {on ? "已启用" : "未启用"}
+    </span>
+  );
+  return (
+    <>
+      <KV
+        rows={[
+          ["格式", d.format],
+          ["架构", d.machine],
+          ["类型", d.is_dll ? "DLL" : "PE / EXE"],
+          ["子系统", d.subsystem],
+          ["入口点", d.entry_point, true],
+          ["镜像基址", d.image_base, true],
+          ["镜像大小", typeof d.size_of_image === "number" ? fmtBytes(d.size_of_image) : d.size_of_image],
+          ["链接器版本", d.linker_version],
+          ["编译时间", d.timestamp_iso],
+          ["PDB 路径", d.pdb_path || "—", true],
+        ]}
+      />
+      <div>
+        <CountBox n={counts.sections} label="节区" />{" "}
+        <CountBox n={counts.import_dlls} label="导入 DLL" />{" "}
+        <CountBox n={counts.imported_functions} label="导入函数" />{" "}
+        <CountBox n={counts.exported_functions} label="导出函数" />{" "}
+        <CountBox n={counts.resources} label="资源" />
+      </div>
+      <div className="fact-row" style={{ marginTop: 10 }}>
+        {flagChip("ASLR", flags.aslr)}
+        {flagChip("DEP/NX", flags.dep)}
+        {flagChip("CFG", flags.cfg)}
+        {flagChip("High Entropy VA", flags.high_entropy_va)}
+        {flagChip("数字签名", flags.signed)}
+        {flagChip(".NET", flags.dotnet)}
+      </div>
+
+      {tableHead("节表", exportSectionsCsv)}
+      <div className="table-wrap">
+        <table className="data">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>虚拟地址</th>
+              <th>虚拟大小</th>
+              <th>文件偏移</th>
+              <th>文件大小</th>
+              <th>权限</th>
+              <th>特性</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sectionRows.length ? (
+              sectionRows.map((sec, i) => (
+                <tr key={(sectionCur - 1) * DEFAULT_PAGE_SIZE + i}>
+                  <td className="mono">{sec.name || "—"}</td>
+                  <td className="mono">{sec.virtual_address || "—"}</td>
+                  <td>{sec.virtual_size ?? "—"}</td>
+                  <td className="mono">{sec.raw_pointer || "—"}</td>
+                  <td>{sec.raw_size ?? "—"}</td>
+                  <td className="mono">{sec.permissions || "—"}</td>
+                  <td className="wrap small">{(sec.flags || []).join("、") || "—"}</td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={7} className="sum-empty">无节区记录</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {sections.length > 0 && (
+        <Pager
+          page={sectionCur}
+          total={sections.length}
+          label="个节区"
+          onPage={setSectionPage}
+        />
+      )}
+
+      {tableHead("导入表", exportImportsCsv)}
+      {imports.length ? (
+        <>
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>DLL</th>
+                  <th>函数</th>
+                </tr>
+              </thead>
+              <tbody>
+                {importRows.map((group, i) => (
+                  <tr key={(importCur - 1) * DEFAULT_PAGE_SIZE + i}>
+                    <td className="mono wrap">{group.dll || "—"}</td>
+                    <td className="wrap mono small">
+                      {(group.functions || [])
+                        .map((fn) => fn.name || ("ordinal_" + fn.ordinal))
+                        .join("、") || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={importCur}
+            total={imports.length}
+            label="个导入 DLL"
+            onPage={setImportPage}
+          />
+        </>
+      ) : (
+        <div className="note">无导入表记录。</div>
+      )}
+
+      {tableHead(
+        exportsTable.dll_name ? "导出表 · " + exportsTable.dll_name : "导出表",
+        exportExportsCsv
+      )}
+      {exportFunctions.length ? (
+        <>
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>序号</th>
+                  <th>名称</th>
+                  <th>RVA</th>
+                  <th>转发目标</th>
+                </tr>
+              </thead>
+              <tbody>
+                {exportRows.map((fn, i) => (
+                  <tr key={(exportCur - 1) * DEFAULT_PAGE_SIZE + i}>
+                    <td className="mono">{fn.ordinal ?? "—"}</td>
+                    <td className="mono wrap">{fn.name || "—"}</td>
+                    <td className="mono">{fn.rva || "—"}</td>
+                    <td className="mono wrap">{fn.forwarder || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={exportCur}
+            total={exportFunctions.length}
+            label="个导出函数"
+            onPage={setExportPage}
+          />
+        </>
+      ) : (
+        <div className="note">无导出函数。</div>
+      )}
+
+      {resources.length > 0 && (
+        <>
+          {tableHead("资源", exportResourcesCsv)}
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>类型</th>
+                  <th>名称</th>
+                  <th>语言</th>
+                  <th>RVA</th>
+                  <th>大小</th>
+                </tr>
+              </thead>
+              <tbody>
+                {resourceRows.map((res, i) => (
+                  <tr key={(resourceCur - 1) * DEFAULT_PAGE_SIZE + i}>
+                    <td className="mono">{String(res.type ?? "—")}</td>
+                    <td className="mono">{String(res.name ?? "—")}</td>
+                    <td className="mono">{String(res.language ?? "—")}</td>
+                    <td className="mono">{String(res.rva ?? "—")}</td>
+                    <td>{String(res.size ?? "—")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager
+            page={resourceCur}
+            total={resources.length}
+            label="个资源"
+            onPage={setResourcePage}
+          />
+        </>
       )}
     </>
   );
@@ -1079,6 +1420,7 @@ function GenericData({ d }: { d: Record<string, unknown> }) {
 
 function AnalyzerBody({ id, data }: { id: string; data: Record<string, unknown> }) {
   if (id === "basic.file") return <FileData d={data} />;
+  if (id === "basic.pe") return <PeData d={data as PeDataShape} />;
   if (id === "basic.elf") return <ElfData d={data} />;
   if (id === "basic.symbols") return <SymbolsData d={data as SymbolsData} />;
   if (id === "basic.jni") return <JniData d={data} />;
@@ -1105,14 +1447,13 @@ function DiagnosticLine({ d }: { d: Diagnostic }) {
   );
 }
 
-const ANALYZER_DIAG_PAGE_SIZE = 10;
 
 function AnalyzerDiagnostics({ diagnostics }: { diagnostics: Diagnostic[] }) {
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [diagnostics]);
-  const cur = clampPage(page, diagnostics.length, ANALYZER_DIAG_PAGE_SIZE);
-  const start = (cur - 1) * ANALYZER_DIAG_PAGE_SIZE;
-  const rows = diagnostics.slice(start, start + ANALYZER_DIAG_PAGE_SIZE);
+  const cur = clampPage(page, diagnostics.length, DEFAULT_PAGE_SIZE);
+  const start = (cur - 1) * DEFAULT_PAGE_SIZE;
+  const rows = diagnostics.slice(start, start + DEFAULT_PAGE_SIZE);
   return (
     <>
       {rows.map((d, i) => (
@@ -1122,7 +1463,6 @@ function AnalyzerDiagnostics({ diagnostics }: { diagnostics: Diagnostic[] }) {
         page={cur}
         total={diagnostics.length}
         label="条诊断"
-        pageSize={ANALYZER_DIAG_PAGE_SIZE}
         onPage={setPage}
       />
     </>
@@ -1192,7 +1532,6 @@ function resultGroupsFor(ids: string[]) {
 
 /* ================= batch ================= */
 
-const BATCH_PAGE_SIZE = 10;
 
 function BatchResults({ data }: { data: AnalyzeResponse }) {
   const payload = data.payload || {};
@@ -1207,12 +1546,12 @@ function BatchResults({ data }: { data: AnalyzeResponse }) {
   const [failedPage, setFailedPage] = useState(1);
   useEffect(() => setPathPage(1), [rawDocuments]);
   useEffect(() => setFailedPage(1), [rawFailed]);
-  const pathCur = clampPage(pathPage, paths.length, BATCH_PAGE_SIZE);
-  const pathStart = (pathCur - 1) * BATCH_PAGE_SIZE;
-  const visiblePaths = paths.slice(pathStart, pathStart + BATCH_PAGE_SIZE);
-  const failedCur = clampPage(failedPage, failedPaths.length, BATCH_PAGE_SIZE);
-  const failedStart = (failedCur - 1) * BATCH_PAGE_SIZE;
-  const visibleFailed = failedPaths.slice(failedStart, failedStart + BATCH_PAGE_SIZE);
+  const pathCur = clampPage(pathPage, paths.length, DEFAULT_PAGE_SIZE);
+  const pathStart = (pathCur - 1) * DEFAULT_PAGE_SIZE;
+  const visiblePaths = paths.slice(pathStart, pathStart + DEFAULT_PAGE_SIZE);
+  const failedCur = clampPage(failedPage, failedPaths.length, DEFAULT_PAGE_SIZE);
+  const failedStart = (failedCur - 1) * DEFAULT_PAGE_SIZE;
+  const visibleFailed = failedPaths.slice(failedStart, failedStart + DEFAULT_PAGE_SIZE);
   return (
     <>
       <div className="result-meta">
@@ -1248,7 +1587,6 @@ function BatchResults({ data }: { data: AnalyzeResponse }) {
             page={failedCur}
             total={failedPaths.length}
             label="个失败目标"
-            pageSize={BATCH_PAGE_SIZE}
             onPage={setFailedPage}
           />
         </div>
@@ -1272,7 +1610,6 @@ function BatchResults({ data }: { data: AnalyzeResponse }) {
             page={pathCur}
             total={paths.length}
             label="个目标"
-            pageSize={BATCH_PAGE_SIZE}
             onPage={setPathPage}
           />
         )}
@@ -1387,13 +1724,13 @@ function ResultBody({ response }: { response: AnalyzeResponse }) {
         <div className="result-layout" ref={layoutRef}>
           <div className="tabs-wrap">
             <div className="tabs-toolbar">
-              <input
-                className="search-input tab-search"
+              <SearchInput
+                className="tab-search"
                 aria-label="搜索分析器"
                 placeholder="搜索分析器名称 / ID…"
                 spellCheck={false}
                 value={tabQuery}
-                onChange={(e) => setTabQuery(e.target.value)}
+                onValueChange={setTabQuery}
               />
               {visibleGroups.length > 1 && (
                 <button

@@ -320,3 +320,32 @@ def test_optional_callgraph_is_not_a_hard_dependency():
     """A symbol-only plan must not require basic.callgraph."""
     assert SecurityDangerousApiAnalyzer.metadata.requires == ("basic.symbols",)
     assert "basic.callgraph" in SecurityDangerousApiAnalyzer.metadata.optional_requires
+
+def test_analyzer_detects_windows_imports_case_insensitively():
+    data = {
+        "imports": [
+            {"name": "WinExec", "source": "pe.import:KERNEL32.dll"},
+            {"name": "LoadLibraryA", "source": "pe.import:KERNEL32.dll"},
+            {"name": "ReadFile", "source": "pe.import:KERNEL32.dll"},
+        ],
+        "functions": [],
+        "stripped": False,
+    }
+
+    result = _analyze(data)
+
+    assert result.data["matched_apis"] == ["loadlibrarya", "winexec"]
+    assert {finding.rule_id for finding in result.findings} == {
+        "security.dangerous-api.loadlibrarya",
+        "security.dangerous-api.winexec",
+    }
+    winexec = next(
+        finding for finding in result.findings
+        if finding.rule_id == "security.dangerous-api.winexec"
+    )
+    assert winexec.evidence[0]["symbol"] == "WinExec"
+    assert winexec.evidence[0]["usage"] == "import"
+
+
+def test_analyzer_supports_pe_targets():
+    assert set(SecurityDangerousApiAnalyzer.metadata.supported_formats) == {"elf", "pe"}

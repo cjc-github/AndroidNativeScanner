@@ -17,12 +17,50 @@ class DependencyPlanner:
         self,
         requested: tuple[str, ...] | list[str],
         registry: AnalyzerRegistry,
+        target_format: str | None = None,
     ) -> AnalysisPlan:
         requested_ids = tuple(dict.fromkeys(requested))
         graph: dict[str, set[str]] = {}
         soft: dict[str, tuple[str, ...]] = {}
         visiting: set[str] = set()
         visited: set[str] = set()
+
+        compatibility: dict[str, bool] = {}
+
+        def compatible(analyzer_id: str, stack: tuple[str, ...] = ()) -> bool:
+            if analyzer_id in compatibility:
+                return compatibility[analyzer_id]
+            if analyzer_id in stack:
+                # Let visit() report the dependency cycle with its full chain.
+                return True
+            try:
+                analyzer = registry.get(analyzer_id)
+            except AnalyzerNotFoundError:
+                return True
+            metadata = analyzer.metadata
+            supported = getattr(metadata, "supported_formats", ())
+            if (
+                target_format
+                and target_format != "unknown"
+                and supported
+                and target_format not in supported
+            ):
+                compatibility[analyzer_id] = False
+                return False
+            for dependency in metadata.requires:
+                if not compatible(dependency, (*stack, analyzer_id)):
+                    compatibility[analyzer_id] = False
+                    return False
+            compatibility[analyzer_id] = True
+            return True
+
+        supported_ids: list[str] = []
+        skipped_unsupported: list[str] = []
+        for analyzer_id in requested_ids:
+            if compatible(analyzer_id):
+                supported_ids.append(analyzer_id)
+            else:
+                skipped_unsupported.append(analyzer_id)
 
         def visit(analyzer_id: str, path: tuple[str, ...]) -> None:
             if analyzer_id in visiting:
@@ -53,7 +91,7 @@ class DependencyPlanner:
             visiting.remove(analyzer_id)
             visited.add(analyzer_id)
 
-        for analyzer_id in requested_ids:
+        for analyzer_id in supported_ids:
             visit(analyzer_id, ())
 
         # A soft dependency constrains the order only when it is planned for
@@ -82,4 +120,5 @@ class DependencyPlanner:
             requested=requested_ids,
             resolved=tuple(resolved),
             stages=tuple(stages),
+            skipped_unsupported=tuple(skipped_unsupported),
         )

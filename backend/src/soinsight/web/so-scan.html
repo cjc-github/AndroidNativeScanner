@@ -120,14 +120,14 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
   .inner-note { color: var(--muted); font-size: 12px; }
   .pager {
     display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-    margin-top: 10px; font-size: 12px; color: var(--muted);
+    margin-top: 12px; font-size: 12.5px; color: var(--muted);
   }
   .pager .pg-info { margin-right: auto; }
   .pager .pg-pages { display: flex; gap: 4px; align-items: center; }
   .pager button {
-    min-width: 26px; height: 26px; padding: 0 7px; border: 1px solid var(--border-strong);
-    border-radius: 6px; background: var(--surface); color: var(--text);
-    font: inherit; font-size: 12px; cursor: pointer;
+    min-width: 28px; height: 28px; padding: 0 8px; border: 1px solid var(--border-strong);
+    border-radius: 7px; background: var(--surface); color: var(--text);
+    font: inherit; font-size: 12.5px; cursor: pointer;
   }
   .pager button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-strong); }
   .pager button:disabled { opacity: .45; cursor: default; }
@@ -156,13 +156,13 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
 </header>
 <main>
   <section class="card">
-    <div class="card-head"><span class="step-no">1</span><h2>选择 .so / ELF 文件</h2><span class="badge" id="pickBadge">未选择</span></div>
+    <div class="card-head"><span class="step-no">1</span><h2>选择 .so / .elf / .dll / .exe 文件</h2><span class="badge" id="pickBadge">未选择</span></div>
     <div class="body-pad">
       <div id="dropzone" tabindex="0" role="button" aria-label="选择文件">
-        <strong class="dz-title">点击选择</strong> 或将 <strong class="dz-title">.so / .elf / .o / .dylib</strong> 文件拖拽到此处
+        <strong class="dz-title">点击选择</strong> 或将 <strong class="dz-title">.so / .elf / .dll / .exe</strong> 文件拖拽到此处
         <div class="file-meta" id="fileMeta"></div>
       </div>
-      <input type="file" id="fileInput" hidden>
+      <input type="file" id="fileInput" accept=".so,.elf,.o,.dylib,.bin,.dll,.exe,.sys" hidden>
     </div>
   </section>
 
@@ -171,7 +171,7 @@ try { document.documentElement.dataset.style = localStorage.getItem("soinsight-c
     <div class="body-pad row">
       <button class="primary" id="startBtn" disabled>▶ 启动全量分析</button>
       <span class="badge" id="stateBadge">空闲</span>
-      <span class="inner-note">默认运行全部 8 项已实现能力（文件 / ELF / 符号 / DWARF / 字符串 / 加固 / 危险 API / 风险）及内置安全规则</span>
+      <span class="inner-note">默认运行全量分析（基础解析 / 高级分析 / 安全分析等全部已实现能力）及内置安全规则</span>
     </div>
   </section>
 
@@ -232,7 +232,9 @@ function pagerHtml(key, total, page, pageSize, label) {
     if (end < pages - 1) out.push('<span class="pg-gap">…</span>');
     push(pages);
   }
-  return `<div class="pager"><span class="pg-info">共 ${total} ${esc(label)} · 第 ${page} / ${pages} 页</span><span class="pg-pages"><button type="button" data-pg-key="${key}" data-pg-page="${Math.max(1, page - 1)}"${page <= 1 ? " disabled" : ""}>‹ 上一页</button>${out.join("")}<button type="button" data-pg-key="${key}" data-pg-page="${Math.min(pages, page + 1)}"${page >= pages ? " disabled" : ""}>下一页 ›</button></span></div>`;
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total, page * pageSize);
+  return `<div class="pager"><span class="pg-info">共 ${total} ${esc(label)} · ${from}–${to} · 第 ${page} / ${pages} 页</span><span class="pg-pages"><button type="button" data-pg-key="${key}" data-pg-page="${Math.max(1, page - 1)}"${page <= 1 ? " disabled" : ""}>‹ 上一页</button>${out.join("")}<button type="button" data-pg-key="${key}" data-pg-page="${Math.min(pages, page + 1)}"${page >= pages ? " disabled" : ""}>下一页 ›</button></span></div>`;
 }
 
 function renderPageBlock(key, page) {
@@ -246,9 +248,7 @@ function renderPageBlock(key, page) {
   if (!items.length) return '<p class="inner-note" style="margin:4px 0">无记录。</p>';
   const start = (cur - 1) * pageSize;
   const rows = items.slice(start, start + pageSize).map((item, i) => rowFn(item, start + i)).join("");
-  const pager = items.length > pageSize
-    ? pagerHtml(key, items.length, cur, pageSize, label)
-    : `<div class="pager"><span class="pg-info">共 ${items.length} ${esc(label)}</span></div>`;
+  const pager = pagerHtml(key, items.length, cur, pageSize, label);
   return `<table class="tbl">${header}${rows}</table>${pager}`;
 }
 
@@ -456,6 +456,81 @@ function paintResult(result, record) {
       ["GNU_RELRO", esc(elf.has_gnu_relro == null ? "未知" : elf.has_gnu_relro ? "已启用" : "缺失")],
     ])]);
   }
+  const pe = (results["basic.pe"] || {}).data || {};
+  if (pe && Object.keys(pe).length) {
+    const peCounts = pe.counts || {};
+    const peFlags = pe.security_flags || {};
+    const peSections = pe.sections || [];
+    const peImports = pe.imports || [];
+    const peExportsTable = pe.exports || {};
+    const peExportFunctions = peExportsTable.functions || [];
+    const peResources = pe.resources || [];
+    const flagChip = (label, on) =>
+      `<span class="badge ${on ? "ok" : ""}">${esc(label)} ${on ? "已启用" : "未启用"}</span>`;
+    const sectionTable = peSections.length ? pageBlock(
+      "pe-sections",
+      peSections,
+      10,
+      "<tr><th>名称</th><th>虚拟地址</th><th>虚拟大小</th><th>文件偏移</th><th>文件大小</th><th>权限</th><th>特性</th></tr>",
+      (sec) => `<tr><td class="mono">${esc(sec.name || "—")}</td><td class="mono">${esc(sec.virtual_address || "—")}</td><td>${esc(sec.virtual_size ?? "—")}</td><td class="mono">${esc(sec.raw_pointer || "—")}</td><td>${esc(sec.raw_size ?? "—")}</td><td class="mono">${esc(sec.permissions || "—")}</td><td>${esc((sec.flags || []).join("、") || "—")}</td></tr>`,
+      "个节区"
+    ) : '<p class="inner-note" style="margin:4px 0">无节区记录。</p>';
+    const importTable = pageBlock(
+      "pe-imports",
+      peImports,
+      10,
+      "<tr><th>DLL</th><th>函数</th></tr>",
+      (group) => {
+        const names = (group.functions || [])
+          .map((fn) => fn.name || ("ordinal_" + fn.ordinal))
+          .join("、");
+        return `<tr><td class="mono">${esc(group.dll || "—")}</td><td class="mono">${esc(names || "—")}</td></tr>`;
+      },
+      "个导入 DLL"
+    );
+    const exportTable = peExportFunctions.length ? pageBlock(
+      "pe-exports",
+      peExportFunctions,
+      10,
+      "<tr><th>序号</th><th>名称</th><th>RVA</th><th>转发目标</th></tr>",
+      (fn) => `<tr><td class="mono">${esc(fn.ordinal ?? "—")}</td><td class="mono">${esc(fn.name || "—")}</td><td class="mono">${esc(fn.rva || "—")}</td><td class="mono">${esc(fn.forwarder || "—")}</td></tr>`,
+      "个导出函数"
+    ) : '<p class="inner-note" style="margin:4px 0">无导出函数。</p>';
+    const resourceTable = peResources.length ? pageBlock(
+      "pe-resources",
+      peResources,
+      10,
+      "<tr><th>类型</th><th>名称</th><th>语言</th><th>RVA</th><th>大小</th></tr>",
+      (res) => `<tr><td class="mono">${esc(res.type ?? "—")}</td><td class="mono">${esc(res.name ?? "—")}</td><td class="mono">${esc(res.language ?? "—")}</td><td class="mono">${esc(res.rva ?? "—")}</td><td>${esc(res.size ?? "—")}</td></tr>`,
+      "个资源"
+    ) : "";
+    const peFlagChips = [
+      ["ASLR", peFlags.aslr],
+      ["DEP/NX", peFlags.dep],
+      ["CFG", peFlags.cfg],
+      ["High Entropy VA", peFlags.high_entropy_va],
+      ["数字签名", peFlags.signed],
+      [".NET", peFlags.dotnet],
+    ].map(([label, on]) => flagChip(label, on)).join("");
+    sections.push(["PE / DLL 概要", [
+      kv([
+        ["格式", esc(pe.format || "—")],
+        ["架构", esc(pe.machine || "—")],
+        ["类型", esc(pe.is_dll ? "DLL" : "PE / EXE")],
+        ["子系统", esc(pe.subsystem || "—")],
+        ["入口点 / 镜像基址", `<span class="mono">${esc(pe.entry_point || "—")}</span> / <span class="mono">${esc(pe.image_base || "—")}</span>`],
+        ["镜像大小", pe.size_of_image != null ? esc(pe.size_of_image) + " bytes" : "—"],
+        ["链接器 / 编译时间", esc([pe.linker_version, pe.timestamp_iso].filter(Boolean).join(" · ") || "—")],
+        ["PDB 路径", `<span class="mono">${esc(pe.pdb_path || "—")}</span>`],
+        ["节区 / 导入 / 导出", `${esc(peCounts.sections ?? 0)} 个节区 · ${esc(peCounts.import_dlls ?? 0)} 个导入 DLL · ${esc(peCounts.imported_functions ?? 0)} 个导入函数 · ${esc(peCounts.exported_functions ?? 0)} 个导出函数 · ${esc(peCounts.resources ?? 0)} 个资源`],
+      ]),
+      `<div class="row" style="margin-top:8px;gap:6px">${peFlagChips}</div>`,
+      `<h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--muted)">节表</h4>${sectionTable}`,
+      `<h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--muted)">导入表</h4>${peImports.length ? importTable : '<p class="inner-note" style="margin:4px 0">无导入表记录。</p>'}`,
+      `<h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--muted)">导出表${peExportsTable.dll_name ? " · " + esc(peExportsTable.dll_name) : ""}</h4>${exportTable}`,
+      resourceTable ? `<h4 style="margin:12px 0 6px;font-size:12.5px;color:var(--muted)">资源</h4>${resourceTable}` : "",
+    ].join("")]);
+  }
   const symbolsData = (results["basic.symbols"] || {}).data || {};
   if (Object.keys(symbolsData).length) {
     const counts = symbolsData.counts || {};
@@ -463,7 +538,7 @@ function paintResult(result, record) {
     const symbolTable = pageBlock(
       "symbols",
       symbolItems,
-      20,
+      10,
       "<tr><th>mangled</th><th>签名 / demangled</th><th>语言</th></tr>",
       (f) => {
         const demangled = f.demangled ? f.demangled.display : "";
@@ -568,12 +643,12 @@ function paintResult(result, record) {
   if (textSections) {
     sections.push(["文本化结果（每个分析器）", `<div class="txt-wrap">${textSections}</div>`]);
   }
-  $("sectionsZone").innerHTML = sections.map(([title, html], idx) => `
-    <details class="sect"${idx === 0 ? " open" : ""}>
+  $("sectionsZone").innerHTML = sections.map(([title, html]) => `
+    <details class="sect" open>
       <summary>${esc(title)}</summary><div class="sect-body">${html}</div>
     </details>`).join("");
 
-  let snapshot = JSON.stringify(payload, null, 2);
+  let snapshot = JSON.stringify(state.lastPayload, null, 2);
   if (snapshot.length > 200 * 1024) snapshot = snapshot.slice(0, 200 * 1024) + "\n… (已截断，下载 JSON 可获得完整内容)";
   $("rawjson").textContent = snapshot;
 }

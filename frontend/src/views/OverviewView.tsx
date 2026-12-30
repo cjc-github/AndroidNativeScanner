@@ -1,6 +1,6 @@
 import { useConsole } from "../state";
-import { Pager, StatusIconText } from "../components/common";
-import { clampPage, fmtEpoch, fmtMs, fmtPct } from "../shared/format";
+import { EyeSvg, Pager, StatusIconText } from "../components/common";
+import { DEFAULT_PAGE_SIZE, clampPage, fmtEpoch, fmtMs, fmtPct } from "../shared/format";
 import { SEV_LABEL } from "../shared/meta";
 import type { OverviewProject, Task } from "../shared/types";
 
@@ -84,9 +84,9 @@ export function OverviewView() {
       s.ovProjectsRange === "all" ? 0 : now - Number(s.ovProjectsRange) * 86400;
     filteredProjects = allProjects.filter((p) => !p.last_scan_at || p.last_scan_at >= cutoff);
   }
-  const pPage = clampPage(s.ovProjectsPage || 1, filteredProjects.length, s.pageSize);
-  const pStart = (pPage - 1) * s.pageSize;
-  const pRows = filteredProjects.slice(pStart, pStart + s.pageSize);
+  const pPage = clampPage(s.ovProjectsPage || 1, filteredProjects.length, DEFAULT_PAGE_SIZE);
+  const pStart = (pPage - 1) * DEFAULT_PAGE_SIZE;
+  const pRows = filteredProjects.slice(pStart, pStart + DEFAULT_PAGE_SIZE);
 
   /* recent tasks */
   let filteredTasks: Task[] = [];
@@ -94,9 +94,9 @@ export function OverviewView() {
     const cutoff = s.ovRecentRange === "all" ? 0 : now - Number(s.ovRecentRange) * 86400;
     filteredTasks = tasks.filter((t) => t.created_at >= cutoff);
   }
-  const rPage = clampPage(s.ovRecentPage || 1, filteredTasks.length, s.pageSize);
-  const rStart = (rPage - 1) * s.pageSize;
-  const rRows = filteredTasks.slice(rStart, rStart + s.pageSize);
+  const rPage = clampPage(s.ovRecentPage || 1, filteredTasks.length, DEFAULT_PAGE_SIZE);
+  const rStart = (rPage - 1) * DEFAULT_PAGE_SIZE;
+  const rRows = filteredTasks.slice(rStart, rStart + DEFAULT_PAGE_SIZE);
 
   return (
     <section className="view active" data-view="overview">
@@ -374,14 +374,12 @@ export function OverviewView() {
                     </tbody>
                   </table>
                 </div>
-                <Pager
-                  page={pPage}
-                  total={filteredProjects.length}
-                  label="个项目"
-                  pageSize={s.pageSize}
-                  onPage={s.setOvProjectsPage}
-                  onPageSize={s.setPageSize}
-                />
+                  <Pager
+                    page={pPage}
+                    total={filteredProjects.length}
+                    label="个项目"
+                    onPage={s.setOvProjectsPage}
+                  />
               </>
             )}
           </>
@@ -465,10 +463,12 @@ export function OverviewView() {
                             <div className="row-actions">
                               <button
                                 type="button"
-                                className="small"
+                                className="icon-btn"
+                                title="查看"
+                                aria-label="查看"
                                 onClick={() => void s.openTaskDetail(Number(t.id))}
                               >
-                                查看
+                                <EyeSvg />
                               </button>
                             </div>
                           </td>
@@ -481,9 +481,7 @@ export function OverviewView() {
                   page={rPage}
                   total={filteredTasks.length}
                   label="个任务"
-                  pageSize={s.pageSize}
                   onPage={s.setOvRecentPage}
-                  onPageSize={s.setPageSize}
                 />
               </>
             )}

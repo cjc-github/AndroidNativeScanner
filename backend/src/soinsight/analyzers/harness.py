@@ -29,6 +29,7 @@ class AutomationHarnessAnalyzer(Analyzer):
         version="1.0.0",
         description="Generate a fuzz harness skeleton for a chosen entry point.",
         requires=("automation.fuzz-target",),
+        supported_formats=("elf",),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:

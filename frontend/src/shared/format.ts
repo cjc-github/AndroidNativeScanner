@@ -180,6 +180,9 @@ export function findingsCsvRows(findings: Finding[]): unknown[][] {
     ]);
 }
 
+/** 全站统一固定分页大小。 */
+export const DEFAULT_PAGE_SIZE = 10;
+
 export function clampPage(page: number, total: number, pageSize: number): number {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   return Math.min(Math.max(1, page), pages);

@@ -13,3 +13,4 @@ class AnalysisPlan:
     requested: tuple[str, ...]
     resolved: tuple[str, ...]
     stages: tuple[ExecutionStage, ...]
+    skipped_unsupported: tuple[str, ...] = ()
