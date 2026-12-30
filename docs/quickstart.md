@@ -10,10 +10,10 @@ SOInsight（命令 `soinsight`）对 Linux/Android ELF 动态库（`.so`）做�
 # Linux / macOS
 ./scripts/start.sh
 
-# 指定端口（默认 8791，也可用环境变量 SOINSIGHT_PORT）
+# 指定端口（后端默认 8791，也可用环境变量 SOINSIGHT_PORT；前端默认 5173）
 ./scripts/start.sh --backend 9000
 
-# 开发模式：单独指定前端 Vite 与后端端口
+# 指定前端 Vite 与后端端口
 ./scripts/start.sh --frontend 5174 --backend 9000
 
 # 兼容旧参数 --port，以及不自动打开浏览器、调整单次分析超时
@@ -32,7 +32,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start.ps1 -Port 9000
 - 启动脚本与 `scripts/start-web.sh` / `scripts/start-web.bat` 均优先使用 `backend/.venv` Python，`VIRTUAL_ENV` / `PATH` / `PYTHONPATH` 仅作用于本次启动的子进程，不修改系统 Python 环境；
 - 依赖只安装进 `backend/.venv`（`PYTHONNOUSERSITE=1` 隔离用户级 site-packages），按 `backend/requirements.txt` 的哈希判断是否要重装，改过依赖清单才会重新安装；
 - 完整过程写入 `backend/logs/start.log`，出问题直接贴这个文件；
-- 支持 `--backend PORT` / `--frontend PORT`（`--port` 仍兼容为后端端口别名）；端口被占用时脚本会直接退出并提示可复制的换端口命令，例如 `./scripts/start.sh --frontend 5174 --backend 8792`；`--frontend` 指定时启动 Vite 开发服务（前端日志 `frontend/logs/frontend.log`，后端日志 `backend/logs/backend.log`），其余参数透传给 `backend/server.py`（`--host` / `--timeout` / `--no-open`）。
+- `start.sh` 默认开发模式前台运行后端 + Vite，启动就绪后终端只打印页面地址和后端接口地址；支持 `--backend PORT` / `--frontend PORT`（`--port` 仍兼容为后端端口别名）；端口被占用时脚本会直接退出并提示可复制的换端口命令，例如 `./scripts/start.sh --frontend 5174 --backend 8792`；前端日志 `frontend/logs/frontend.log`，后端日志 `backend/logs/backend.log`，其余参数透传给 `backend/server.py`（`--host` / `--timeout` / `--no-open`）。
 
 换 pip 镜像源改 `backend/pip-mirrors.toml` 的 `active` 一行即可，不用动脚本，详见 [pip 镜像源配置](pip-mirrors.md)。
 
