@@ -143,14 +143,15 @@ port_in_use() {
 import socket
 import sys
 
-sock = socket.socket()
-sock.settimeout(0.3)
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
-    sock.connect(("127.0.0.1", int(sys.argv[1])))
+    sock.bind(("127.0.0.1", int(sys.argv[1])))
 except OSError:
-    raise SystemExit(1)
+    raise SystemExit(0)
 finally:
     sock.close()
+raise SystemExit(1)
 PY
     return $?
   fi
@@ -171,11 +172,18 @@ port_occupied_hint() {
   else
     suggest_frontend="$(next_free_port "$port")"
   fi
+  local hint="./scripts/start.sh --backend ${suggest_backend}"
+  if [ -n "$FRONTEND_PORT" ]; then
+    hint="./scripts/start.sh --frontend ${suggest_frontend} --backend ${suggest_backend}"
+  fi
   cat >&2 <<EOF
 
 [错误] ${label}端口 ${port} 已被占用，无法启动。
 请更换端口后重试，例如：
-  ./scripts/start.sh --frontend ${suggest_frontend} --backend ${suggest_backend}
+  ${hint}
+查看端口占用：
+  ss -ltnp | grep :${port}
+  lsof -iTCP:${port} -sTCP:LISTEN
 EOF
   exit 1
 }

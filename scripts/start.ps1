@@ -10,6 +10,7 @@
 
 [CmdletBinding()]
 param(
+    [ValidateRange(1, 65535)]
     [int]$Port = $(if ($env:SOINSIGHT_PORT) { [int]$env:SOINSIGHT_PORT } else { 8791 })
 )
 
@@ -194,6 +195,44 @@ try {
         }
     }
     if ($needInstall) { Install-Deps }
+
+    # ------------------------------------------------------------ 端口预检
+    $portProbe = @'
+import socket
+import sys
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    sock.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    raise SystemExit(1)
+finally:
+    sock.close()
+raise SystemExit(0)
+'@
+    function Test-PortAvailable([int]$TargetPort) {
+        & $PythonExe -c $portProbe $TargetPort
+        return $LASTEXITCODE -eq 0
+    }
+
+    if (-not (Test-PortAvailable $Port)) {
+        $suggested = $Port
+        for ($candidate = $Port + 1; $candidate -le 65535; $candidate++) {
+            if (Test-PortAvailable $candidate) {
+                $suggested = $candidate
+                break
+            }
+        }
+        $message = @(
+            "端口 $Port 已被占用，无法启动。"
+            "请更换端口后重试，例如："
+            "  .\scripts\start.ps1 -Port $suggested"
+            "查看端口占用："
+            "  netstat -ano | findstr :$Port"
+        ) -join "`n"
+        Die $message
+    }
 
     # ------------------------------------------------------------ 启动
     Log "启动 Web 控制台 http://127.0.0.1:$Port"
