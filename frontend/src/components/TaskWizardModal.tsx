@@ -3,6 +3,23 @@ import { Modal } from "./common";
 import { CapabilityTree } from "./CapabilityTree";
 import { useConsole } from "../state";
 import { fmtBytes } from "../shared/format";
+import { binaryKindInfo } from "../shared/fileType";
+
+function TypeBadge({ target }: { target: { detectedType?: "elf" | "pe" | "unknown"; typeChecking?: boolean } }) {
+  if (target.typeChecking) {
+    return <span className="type-badge checking">检测中…</span>;
+  }
+  const info = binaryKindInfo(target.detectedType);
+  return (
+    <span
+      className={"type-badge " + info.kind}
+      title={info.detail}
+      data-kind={info.kind}
+    >
+      {info.label}
+    </span>
+  );
+}
 
 export function TaskWizardModal() {
   const s = useConsole();
@@ -12,37 +29,49 @@ export function TaskWizardModal() {
   const [presetName, setPresetName] = useState("");
   const [targetTab, setTargetTab] = useState<"upload" | "existing">("upload");
 
+  const uploads = s.uploadTargets;
+  const batch = uploads.length > 1;
+  const singleUpload = uploads.length === 1 ? uploads[0] : null;
+  const singleTarget = singleUpload || (uploads.length ? null : s.target);
+  const hasTarget = uploads.length > 0 || !!s.target;
   const hasProject = !!s.currentProjectId;
   const hasCaps = s.capabilities.length > 0;
   const ready =
     hasProject &&
-    !!s.target &&
-    !!s.targetName.trim() &&
+    hasTarget &&
+    (batch || !!s.targetName.trim()) &&
     !!s.health &&
     !s.running &&
     (s.mode === "scan" || hasCaps);
   const nextStep = () => {
-    if (!s.target) {
+    if (!hasTarget) {
       s.showError("请先选择目标文件");
       return;
     }
-    if (!s.targetName.trim()) {
+    if (!batch && !s.targetName.trim()) {
       s.showError("请填写目标名称");
       return;
     }
     s.setWizardStep(2);
   };
   let runStatus = "";
-  if (s.running) runStatus = "分析中…";
+  if (s.running) runStatus = batch ? "批量分析中…" : "分析中…";
   else if (!hasProject) runStatus = "请先在项目详情里创建任务";
-  else if (!s.target) runStatus = "请选择目标文件";
-  else if (!s.targetName.trim()) runStatus = "请填写目标名称";
+  else if (!hasTarget) runStatus = "请选择目标文件";
+  else if (!batch && !s.targetName.trim()) runStatus = "请填写目标名称";
   else if (!s.health) runStatus = "本地服务未连接，无法运行";
   else if (s.mode !== "scan" && !hasCaps) runStatus = "请至少勾选一项分析能力";
-  else if (s.mode === "scan") runStatus = "就绪：全量分析（basic + advanced + security）";
+  else if (s.mode === "scan")
+    runStatus =
+      (batch ? "就绪：批量 " + uploads.length + " 个文件，" : "就绪：") +
+      "全量分析（basic + advanced + security）";
   else
     runStatus =
-      "就绪：" + s.capabilities.join(" + ") + "（" + s.capabilities.length + " 项）";
+      (batch ? "就绪：批量 " + uploads.length + " 个文件，" : "就绪：") +
+      s.capabilities.join(" + ") +
+      "（" +
+      s.capabilities.length +
+      " 项）";
 
   const capCount = !s.health
     ? "未连接服务，下面是页面内置清单，连接后会改为以服务端返回为准。"
@@ -55,9 +84,9 @@ export function TaskWizardModal() {
       "。";
 
   const targetLabel =
-    s.target?.kind === "upload"
+    singleTarget?.kind === "upload"
       ? "上传文件"
-      : s.target?.kind === "sample"
+      : singleTarget?.kind === "sample"
       ? "验证样本"
       : "服务器路径";
 
@@ -135,22 +164,25 @@ export function TaskWizardModal() {
                   onDrop={(e) => {
                     e.preventDefault();
                     setDragging(false);
-                    const file = e.dataTransfer.files && e.dataTransfer.files[0];
-                    if (file) s.setUploadTarget(file);
+                    const files = e.dataTransfer.files
+                      ? Array.from(e.dataTransfer.files)
+                      : [];
+                    if (files.length) s.setUploadTargets(files);
                   }}
                 >
                   <span className="big">拖拽 .so / .elf / .dll / .exe 到这里</span>
-                  或点击选择文件（仅在本地处理，不会外传）
+                  支持一次拖入或选择多个文件（仅在本地处理，不会外传）
                 </div>
                 <input
                   type="file"
                   id="file-input"
                   accept=".so,.elf,.o,.dylib,.bin,.dll,.exe,.sys"
+                  multiple
                   hidden
                   ref={fileRef}
                   onChange={(e) => {
-                    const file = e.target.files && e.target.files[0];
-                    if (file) s.setUploadTarget(file);
+                    const files = e.target.files ? Array.from(e.target.files) : [];
+                    if (files.length) s.setUploadTargets(files);
                     e.target.value = "";
                   }}
                 />
@@ -226,31 +258,86 @@ export function TaskWizardModal() {
 
             <div className="w-field" style={{ marginTop: 14 }}>
               <label className="form-label" htmlFor="target-name">
-                目标名称 <span className="req" aria-hidden="true">*</span>
+                {batch ? "目标名称（批量按文件名）" : "目标名称"}{" "}
+                {!batch && <span className="req" aria-hidden="true">*</span>}
               </label>
               <input
                 id="target-name"
-                required
-                aria-required="true"
-                placeholder="默认取目标文件名"
+                required={!batch}
+                aria-required={!batch}
+                disabled={batch}
+                placeholder={
+                  batch
+                    ? "批量任务将按文件名自动生成 " + uploads.length + " 个任务"
+                    : "默认取目标文件名"
+                }
                 spellCheck={false}
-                value={s.targetName}
+                value={batch ? "" : s.targetName}
                 onChange={(e) => s.setTargetName(e.target.value)}
               />
             </div>
-            {s.target && (
-              <div id="target-chip">
-                <span className="tc-ico" aria-hidden="true">
-                  📄
-                </span>
-                <span className="name">{s.target.name}</span>
-                <span className="meta">
-                  {targetLabel} ·{" "}
-                  {s.target.size != null ? fmtBytes(s.target.size) : "大小将在分析后显示"}
-                </span>
-                <button className="small clear" type="button" onClick={s.clearTarget}>
-                  移除
-                </button>
+            {batch ? (
+              <div className="batch-upload-list" aria-label="批量上传文件">
+                <div className="batch-head">
+                  <span>已选择 {uploads.length} 个文件</span>
+                  <button type="button" className="small clear" onClick={s.clearTarget}>
+                    清空
+                  </button>
+                </div>
+                <ul>
+                  {uploads.map((item, index) => (
+                    <li key={item.name + index}>
+                      <span className="name" title={item.name}>
+                        {item.name}
+                      </span>
+                      <span className="batch-size">
+                        {item.size != null ? fmtBytes(item.size) : "—"}
+                      </span>
+                      <TypeBadge target={item} />
+                      <button
+                        type="button"
+                        className="small clear"
+                        aria-label={"移除 " + item.name}
+                        onClick={() => s.removeUploadTarget(index)}
+                      >
+                        移除
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">
+                  批量任务会按每个文件名自动命名，并按顺序创建为 {uploads.length} 个任务。
+                </p>
+              </div>
+            ) : (
+              singleTarget && (
+                <div id="target-chip">
+                  <span className="tc-ico" aria-hidden="true">
+                    📄
+                  </span>
+                  <span className="name">{singleTarget.name}</span>
+                  <span className="meta">
+                    {targetLabel} ·{" "}
+                    {singleTarget.size != null
+                      ? fmtBytes(singleTarget.size)
+                      : "大小将在分析后显示"}
+                  </span>
+                  {singleTarget.kind === "upload" && (
+                    <TypeBadge target={singleTarget} />
+                  )}
+                  <button className="small clear" type="button" onClick={s.clearTarget}>
+                    移除
+                  </button>
+                </div>
+              )
+            )}
+            {!batch && singleUpload && (
+              <div className={"type-hint " + (singleUpload.detectedType || "unknown")}>
+                {singleUpload.typeChecking
+                  ? "正在检测目标类型…"
+                  : binaryKindInfo(singleUpload.detectedType).label +
+                    " · " +
+                    binaryKindInfo(singleUpload.detectedType).detail}
               </div>
             )}
 
@@ -368,29 +455,9 @@ export function TaskWizardModal() {
             ? "已用 " + s.elapsed.toFixed(1) + " s / 上限 " + (s.health?.analysis_timeout_seconds || 180) + " s"
             : ""}
         </span>
-        <button type="button" className="small" onClick={s.closeTaskModal}>
-          取消
-        </button>
-        <button
-          type="button"
-          className="small"
-          disabled={s.wizardStep === 1}
-          onClick={() => s.setWizardStep(1)}
-        >
-          上一步
-        </button>
         {s.wizardStep === 1 && (
-          <button
-            type="button"
-            className="small"
-            onClick={nextStep}
-          >
+          <button type="button" className="primary" onClick={nextStep}>
             下一步
-          </button>
-        )}
-        {s.running && (
-          <button type="button" className="small" onClick={() => void s.cancelRun()}>
-            ■ 停止分析
           </button>
         )}
         {s.wizardStep === 2 && (
@@ -404,6 +471,19 @@ export function TaskWizardModal() {
             <span>{s.running ? "分析中…" : "完成并运行"}</span>
           </button>
         )}
+        {s.running && (
+          <button type="button" onClick={() => void s.cancelRun()}>
+            ■ 停止分析
+          </button>
+        )}
+        {s.wizardStep === 2 && (
+          <button type="button" onClick={() => s.setWizardStep(1)}>
+            上一步
+          </button>
+        )}
+        <button type="button" onClick={s.closeTaskModal}>
+          取消
+        </button>
       </div>
     </Modal>
   );

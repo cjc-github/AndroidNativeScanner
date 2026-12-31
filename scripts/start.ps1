@@ -197,23 +197,23 @@ try {
     if ($needInstall) { Install-Deps }
 
     # ------------------------------------------------------------ 端口预检
-    $portProbe = @'
-import socket
-import sys
-
-sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-try:
-    sock.bind(("127.0.0.1", int(sys.argv[1])))
-except OSError:
-    raise SystemExit(1)
-finally:
-    sock.close()
-raise SystemExit(0)
-'@
+    # 用 .NET TcpListener 直接探测：既避免 PowerShell 5.1 把内联 Python 里的
+    # 双引号吃掉导致每次探测都 SyntaxError，也能在 Windows 上正确识别已占用端口。
     function Test-PortAvailable([int]$TargetPort) {
-        & $PythonExe -c $portProbe $TargetPort
-        return $LASTEXITCODE -eq 0
+        $listener = $null
+        try {
+            $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $TargetPort)
+            $listener.Start()
+            return $true
+        }
+        catch {
+            return $false
+        }
+        finally {
+            if ($listener) {
+                try { $listener.Stop() } catch { }
+            }
+        }
     }
 
     if (-not (Test-PortAvailable $Port)) {

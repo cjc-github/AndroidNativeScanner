@@ -234,10 +234,27 @@ function TaskPage({ task, runs }: { task: Task; runs: Run[] }) {
                               : "—"}
                           </td>
                           <td className="c-status">
-                            <StatusIconText status={r.status} />
+                            <StatusIconText
+                              status={
+                                r.status === "running" && r.queue_state === "queued"
+                                  ? "queued"
+                                  : r.status
+                              }
+                            />
                           </td>
                           <td className="c-actions">
                             <div className="row-actions">
+                              {r.status === "running" && (
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title="取消运行"
+                                  aria-label="取消运行"
+                                  onClick={() => void s.cancelTaskRun(Number(r.id))}
+                                >
+                                  ■
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className="icon-btn"

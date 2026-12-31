@@ -30,8 +30,9 @@ class AutomationFuzzTargetAnalyzer(Analyzer):
         name="Fuzz Target Analyzer",
         version="1.0.0",
         description="Rank static entry points a fuzzer could drive.",
-        requires=("basic.symbols", "basic.types"),
-        supported_formats=("elf",),
+        requires=("basic.symbols",),
+        optional_requires=("basic.types",),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
@@ -39,10 +40,11 @@ class AutomationFuzzTargetAnalyzer(Analyzer):
         options = _resolve_options(context)
         diagnostics: list[Diagnostic] = []
         symbols = context.require("basic.symbols")
-        types = context.require("basic.types")
+        types = context.optional("basic.types")
+        types_data = (types.data or {}) if types is not None else {}
 
         exported = tuple(symbols.data.get("functions") or ())
-        signatures = tuple(types.data.get("signatures") or ())
+        signatures = tuple(types_data.get("signatures") or ())
         report = rank_candidates(
             exported,
             signatures,

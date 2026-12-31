@@ -4,9 +4,9 @@
 
 ## 1. 当前里程碑
 
-> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、37 项真实 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，逐项见 `feature-status.md`）、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；新增 `basic.pe` 支持 Windows DLL/PE 分析与格式路由；PE 目标已接入 `basic.symbols` 与完整安全链（hardening/dangerous-api/dynamic-loading/vulnerability/risk）；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
+> Phase 1B — 六大产品模块、共享技术框架、CLI 输出规范、39 项真实 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，逐项见 `feature-status.md`）、跨域链路（`basic.file → basic.elf → security.hardening`、`basic.file → basic.elf → basic.symbols`、`basic.file → basic.elf → basic.dwarf`、`basic.file → basic.elf → basic.symbols/basic.dwarf → basic.types`）和内置 Profile 已完成；新增 `basic.pe` 支持 Windows DLL/PE 分析与格式路由；PE 目标已接入 `basic.symbols` 与完整安全链（hardening/dangerous-api/dynamic-loading/vulnerability/risk）；demangler 已在 5 个真实 C++ 共享库上与参考实现全量比对（1895 个 C++ 符号，0 无法解码、0 类型差异）；运行时控制（看门狗、取消令牌、进度观察者）已提前落地。
 
-这里的“模块完成”指模块目录、能力 ID、CLI 路由和测试完成。截至 2026-12-29，`basic` 14 项、`advanced` 8 项、`security` 5 项、`dynamic` 5 项（计划版，默认拒绝执行）、`automation` 5 项已接入真实 Analyzer 或规则，共 37/47 项；AI 族 8 项与 `automation.crash-cluster`/`automation.workflow` 仍只有外壳。
+这里的“模块完成”指模块目录、能力 ID、CLI 路由和测试完成。截至 2026-12-29，`basic` 14 项、`advanced` 8 项、`security` 5 项、`dynamic` 5 项（计划版，默认拒绝执行）、`automation` 7 项已接入真实 Analyzer 或规则，共 39/47 项；AI 族 8 项仍只有外壳。
 
 ## 2. 已完成
 
@@ -67,6 +67,9 @@
 - [x] 本地 Web 控制台：`backend/server.py`（薄包装）/ `soinsight/web/console.py`（stdlib HTTP，仅监听回环）——`/api/health`、`/api/modules`、`/api/samples`、`/api/analyze`、`/api/cancel`、`/api/overview`、`/api/projects`、`/api/tasks`、`/api/task-runs`、`/api/presets` 等接口，配套 React 控制台（总览 / 项目管理 / 任务管理 / 分析脚本 / 分析结果 / 设置）与独立深度分析台 `so-scan.html`，8 套界面风格共用 `frontend/public/theme.css`；
 - [x] 三级模型（项目 → 任务 → 运行实例）与异步运行：任务每次运行生成一个实例，支持重跑、取消与汇总（`GET /api/overview`）；
 - [x] 本地存储：项目 / 任务 / 运行实例存 `backend/.soinsight/state.json` + `.soinsight/results/run-<id>.json`（不进 git）；分析脚本 `backend/presets/*.json`（进 git）为真相源，读取时同步进本地 `web.db` 的 `presets` 镜像表；`backend/scripts/migrate_storage.py` 一次性迁移旧数据。
+- [x] 服务参数可在设置页修改：单次分析超时、上传大小上限、报告保留数量、最大并发分析数、结果保留数量/天数；配置持久化到 `state.json` 并实时生效；
+- [x] 分析队列与结果保留：任务重跑/异步任务/同步分析共享并发槽位排队，结果文件按数量或天数自动清理并清理孤立文件，设置页展示存储占用；
+- [x] 安全为远程访问自动生成或通过 `SOINSIGHT_WEB_TOKEN` 指定访问令牌，写请求校验同源 `Origin`。
 
 ### 测试
 
@@ -151,12 +154,12 @@ Capstone 缺失时 `test_disasm_analyzer.py`/`test_cfg_analyzer.py`/`test_callgr
 
 | 范围 | 已有部分 | 缺少部分 |
 |---|---|---|
-| 六大模块 | Catalog、CLI、ID 与 36 项真实 Analyzer/规则 | AI 8 项与 `automation.crash-cluster`/`workflow` 仍是能力外壳 |
+| 六大模块 | Catalog、CLI、ID 与 39 项真实 Analyzer/规则 | AI 8 项仍是能力外壳 |
 | `scan` | 目标解析、CLI/YAML 选择、Runtime、输出、目录批量、CI Gate、基线抑制与内置 Profile | 无 |
 | Binary Diff | 符号级 `diff OLD NEW` | 函数体/CFG 级对比与统一批量 Diff 引擎 |
 | Dynamic | 授权门、沙箱探测、计划/执行分离、harness 模板与五项计划版能力 | 真实采集器（ptrace/frida/eBPF）、事件流与静态结果关联 |
 | AI | 命令、能力定义与证据消费侧设计 | Provider 抽象、隐私防护、证据引用、成本治理与 8 项 Analyzer |
-| Automation | 符号级 diff、静态 fuzz-target、harness 模板、seed、report 与 CI Gate | `crash-cluster`、`workflow` 编排引擎 |
+| Automation | 符号级 diff、静态 fuzz-target、harness 模板、seed、report、crash-cluster 与 workflow 评估 | 真实并行 pipeline 调度等后续增强 |
 | Cache | FileArtifactStore、三层缓存键、`cache info/clean/prune` | 无 |
 | Plugins | Registry/Loader 边界、entry point 自动发现 | 外部插件兼容协议 |
 | Reports | Text/JSON、Markdown、HTML、SARIF | 机器可校验的 JSON Schema 与兼容测试 |
@@ -258,7 +261,7 @@ soinsight scan libfoo.so --module-available basic,security --format json
 - Fuzz Target（✅ 静态版已完成：导出/JNI 排序与参数形状归类）/Harness（✅ 模板版已完成：参数映射 + 不可满足参数警告，只产源码不执行）/Seed（✅ 已完成：按格式/协议/常量事实生成定向种子）；
 - 报告流水线（✅ 已完成：`automation.report` 汇总本次运行结果，输出 Text/JSON/Markdown/HTML/SARIF 五格式）；
 - 批处理与 CI Gate（✅ 已完成：`scan` 多路径 / 目录展开、`--fail-on`、`--baseline`/`--update-baseline`）；
-- Crash 聚类与 Workflow 编排（未做：`automation.crash-cluster`、`automation.workflow` 仍只有外壳）。
+- Crash 聚类与 Workflow 编排（✅ 已完成确定性聚类与声明式 workflow 评估；嵌套工作流调度与真实 fuzz 语料联动仍可扩展）。
 
 ## 6. 当前不可宣称
 

@@ -93,7 +93,14 @@ export function PresetsView() {
                     return (
                       <tr key={p.id} data-preset-id={p.id}>
                         <td>
-                          <div className="pa-name">{p.name}</div>
+                          <button
+                            type="button"
+                            className="name-link pa-name"
+                            title="编辑脚本"
+                            onClick={() => s.openPresetModal(p)}
+                          >
+                            {p.name}
+                          </button>
                         </td>
                         <td>
                           <span className="pa-mode">

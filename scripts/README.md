@@ -15,6 +15,7 @@
 | --- | --- |
 | `start.sh` / `start.ps1` | 一键启动：自动创建/复用 `backend/.venv`、按 `backend/requirements.txt` 安装依赖并启动 Web 控制台；`start.sh` 默认以开发模式前台启动后端 + Vite（默认端口 8791 / 5173，支持 `--backend PORT`、`--frontend PORT`，兼容 `--port`），就绪后终端只打印页面地址和后端接口地址，日志写入 `backend/logs/` 与 `frontend/logs/` |
 | `start-web.sh` / `start-web.bat` | 复用已就绪的 `backend/.venv` 直接启动 Web 控制台；缺少 `backend/.venv` 时回退系统 Python 并给出警告 |
+| `test.sh` / `test.ps1` | 统一测试入口：运行后端 `pytest backend/tests`、前端 `npm test` 与 `npm run build`；需先安装 `backend[dev]` 依赖 |
 
 ## 后端脚本
 

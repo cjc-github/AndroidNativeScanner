@@ -123,6 +123,66 @@ class BasicPeAnalyzer(Analyzer):
             )
         if len(export_functions) > 20:
             lines.append(f"  ... 其余 {len(export_functions) - 20} 个")
+        delay = data.get("delay_imports") or []
+        if delay:
+            lines.append("")
+            lines.append(f"=== 延迟导入（{len(delay)} 个 DLL） ===")
+            for group in delay[:15]:
+                names = ", ".join(
+                    function.get("name") or f"ordinal_{function.get('ordinal')}"
+                    for function in group.get("functions", [])[:20]
+                )
+                lines.append(f"  {group.get('dll', '')}: {names}")
+        tls = data.get("tls") or {}
+        if tls:
+            lines.append("")
+            lines.append(
+                f"=== TLS（回调 {tls.get('callback_count', 0)} 个） ==="
+            )
+            for address in tls.get("callbacks", [])[:10]:
+                lines.append(f"  callback {address}")
+        load_config = data.get("load_config") or {}
+        if load_config:
+            lines.append("")
+            lines.append("=== Load Config ===")
+            lines.append(
+                f"  CFG 函数数: {load_config.get('guard_cf_function_count', 0)}"
+            )
+            guard_names = load_config.get("guard_flags_names") or []
+            if guard_names:
+                lines.append(f"  GuardFlags: {', '.join(guard_names)}")
+        version_info = data.get("version_info") or {}
+        if version_info:
+            lines.append("")
+            lines.append("=== 版本资源 ===")
+            if version_info.get("file_version"):
+                lines.append(f"  文件版本: {version_info['file_version']}")
+            if version_info.get("product_version"):
+                lines.append(f"  产品版本: {version_info['product_version']}")
+            for key, value in list((version_info.get("strings") or {}).items())[:8]:
+                lines.append(f"  {key}: {value}")
+        clr = data.get("clr") or {}
+        if clr:
+            lines.append("")
+            lines.append(
+                f"=== .NET CLR（{clr.get('metadata_version') or '未知版本'}） ==="
+            )
+            if clr.get("streams"):
+                lines.append(f"  元数据流: {', '.join(clr['streams'])}")
+        authenticode = data.get("authenticode") or {}
+        if authenticode:
+            lines.append("")
+            lines.append(
+                f"=== Authenticode（{len(authenticode.get('entries') or [])} 个证书表项） ==="
+            )
+            for entry in (authenticode.get("entries") or [])[:5]:
+                lines.append(
+                    f"  type={entry.get('certificate_type')} len={entry.get('length')} sha256={entry.get('sha256', '')[:16]}"
+                )
+                for cert in (entry.get("certificates") or [])[:3]:
+                    lines.append(
+                        f"    证书: {cert.get('subject') or '—'}（签发者: {cert.get('issuer') or '—'}）"
+                    )
         if data.get("pdb_path"):
             lines.append("")
             lines.append(f"PDB: {data['pdb_path']}")
@@ -216,24 +276,16 @@ def pe_to_dict(image: PeFile) -> dict:
             for section in image.sections
         ],
         "imports": [
-            {
-                "dll": group.dll,
-                "functions": [
-                    {
-                        "name": function.name,
-                        "ordinal": function.ordinal,
-                        "hint": function.hint,
-                        "thunk_rva": (
-                            f"0x{function.thunk_rva:x}"
-                            if function.thunk_rva is not None
-                            else None
-                        ),
-                    }
-                    for function in group.functions
-                ],
-            }
-            for group in image.imports
+            _import_group_to_dict(group) for group in image.imports
         ],
+        "delay_imports": [
+            _import_group_to_dict(group) for group in image.delay_imports
+        ],
+        "tls": _tls_to_dict(image.tls),
+        "load_config": _load_config_to_dict(image.load_config),
+        "version_info": image.version_info,
+        "clr": _clr_to_dict(image.clr),
+        "authenticode": _authenticode_to_dict(image.authenticode),
         "exports": {
             "dll_name": image.export_table.dll_name if image.export_table else None,
             "ordinal_base": (
@@ -276,5 +328,118 @@ def pe_to_dict(image: PeFile) -> dict:
             "exported_functions": exported_functions,
             "resources": len(image.resources),
             "debug_entries": len(image.debug_entries),
+            "delay_import_dlls": len(image.delay_imports),
+            "delay_imported_functions": sum(
+                len(group.functions) for group in image.delay_imports
+            ),
+            "tls_callbacks": len(image.tls.callbacks) if image.tls else 0,
+            "authenticode_certificates": (
+                sum(len(entry.certificates) for entry in image.authenticode.entries)
+                if image.authenticode
+                else 0
+            ),
         },
+    }
+
+
+def _import_group_to_dict(group) -> dict:
+    return {
+        "dll": group.dll,
+        "functions": [
+            {
+                "name": function.name,
+                "ordinal": function.ordinal,
+                "hint": function.hint,
+                "thunk_rva": (
+                    f"0x{function.thunk_rva:x}"
+                    if function.thunk_rva is not None
+                    else None
+                ),
+                "iat_rva": (
+                    f"0x{function.iat_rva:x}"
+                    if function.iat_rva is not None
+                    else None
+                ),
+            }
+            for function in group.functions
+        ],
+    }
+
+
+def _tls_to_dict(tls) -> dict | None:
+    if tls is None:
+        return None
+    return {
+        "start_address_raw_data": hex(tls.start_address_raw_data),
+        "end_address_raw_data": hex(tls.end_address_raw_data),
+        "address_of_index": hex(tls.address_of_index),
+        "address_of_callbacks": hex(tls.address_of_callbacks),
+        "size_of_zero_fill": tls.size_of_zero_fill,
+        "characteristics": hex(tls.characteristics),
+        "callback_count": len(tls.callbacks),
+        "callbacks": [hex(item) for item in tls.callbacks],
+        "callback_rvas": [hex(item) for item in tls.callback_rvas],
+    }
+
+
+def _load_config_to_dict(load_config: dict | None) -> dict | None:
+    if load_config is None:
+        return None
+    pointer_keys = {
+        "security_cookie",
+        "seh_handler_table",
+        "guard_cf_check_function_pointer",
+        "guard_cf_dispatch_function_pointer",
+        "guard_cf_function_table",
+    }
+    result = {}
+    for key, value in load_config.items():
+        if key in pointer_keys and isinstance(value, int):
+            result[key] = hex(value)
+        else:
+            result[key] = value
+    return result
+
+
+def _clr_to_dict(clr) -> dict | None:
+    if clr is None:
+        return None
+    return {
+        "header_size": clr.header_size,
+        "major_runtime_version": clr.major_runtime_version,
+        "minor_runtime_version": clr.minor_runtime_version,
+        "metadata_rva": hex(clr.metadata_rva),
+        "metadata_size": clr.metadata_size,
+        "flags": hex(clr.flags),
+        "entry_point_token": hex(clr.entry_point_token),
+        "metadata_version": clr.metadata_version,
+        "streams": list(clr.streams),
+    }
+
+
+def _authenticode_to_dict(authenticode) -> dict | None:
+    if authenticode is None:
+        return None
+    return {
+        "offset": hex(authenticode.offset),
+        "size": authenticode.size,
+        "entries": [
+            {
+                "length": entry.length,
+                "revision": entry.revision,
+                "certificate_type": entry.certificate_type,
+                "sha256": entry.sha256,
+                "certificates": [
+                    {
+                        "sha256": cert.sha256,
+                        "subject": cert.subject,
+                        "issuer": cert.issuer,
+                        "not_before": cert.not_before,
+                        "not_after": cert.not_after,
+                    }
+                    for cert in entry.certificates
+                ],
+            }
+            for entry in authenticode.entries
+        ],
     }

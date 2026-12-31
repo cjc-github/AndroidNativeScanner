@@ -652,10 +652,12 @@ executed"`）。目标选择：`target_name` 精确匹配，未给或未命中�
 | advanced.protocol | collector | — | — | 是 |
 | advanced.strings | collector | — | — | 是 |
 | automation.binary-diff | collector | — | — | **否** |
+| automation.crash-cluster | collector | — | — | **否** |
 | automation.fuzz-target | collector | basic.symbols, basic.types | — | 是 |
 | automation.harness | collector | automation.fuzz-target | — | 是 |
 | automation.report | transformer | — | 其余 35 项全目录 | 是 |
 | automation.seed | collector | — | advanced.file-format, advanced.protocol, advanced.constants | 是 |
+| automation.workflow | transformer | — | — | **否** |
 | basic.callgraph | collector | — | — | 是 |
 | basic.cfg | collector | — | — | 是 |
 | basic.cpp | collector | basic.elf, basic.dwarf, basic.types | — | 是 |
@@ -679,3 +681,28 @@ executed"`）。目标选择：`target_name` 精确匹配，未给或未命中�
 | security.hardening | collector | basic.file | basic.elf, basic.pe | 是 |
 | security.risk | transformer | security.hardening, security.dangerous-api, security.dynamic-loading, advanced.strings | — | 是 |
 | security.vulnerability | detector | security.dangerous-api | basic.dataflow, basic.callgraph, basic.symbols | 是 |
+
+### automation.crash-cluster — Crash 聚类
+
+读取 `capability_options["automation.crash-cluster"].corpus_dir`（或
+`extra.crash_cluster.corpus_dir`）下的崩溃报告文件（文本 / 日志 / JSON），按
+`信号 + 栈顶帧` 生成确定性聚类。缺省未配置语料时返回警告 `CRASH_CORPUS_MISSING`。
+
+- kind：`collector`；requires：无；default_enabled：**否**；cacheable：否
+- data 字段：`corpus_dir`、`corpus_found`、`file_count`、`crash_count`、`cluster_count`、
+  `clusters[]`（`id`/`signal`/`top_frame`/`frames`/`count`/`files`）
+- 诊断码：`CRASH_CORPUS_MISSING`、`CRASH_CORPUS_EMPTY`
+
+### automation.workflow — 工作流评估
+
+读取 `extra.workflow` 或 `capability_options.automation.workflow` 中的 `stages`
+（也可用 `steps`）声明；每个阶段声明 `name`、`analyzers`、`fail_on` 与
+`continue_on_error`。评估当前运行中各分析器结果状态，并按 `fail_on` 严重度阈值
+计算门禁结果。
+
+- kind：`transformer`；requires：无；default_enabled：**否**；cacheable：否
+- data 字段：`configured`、`executed`、`stage_count`、`stages[]`、`gate`、`gate_failed`、
+  `gate_fail_on`、`gate_blocked_findings`、`status`、`issues`
+- 诊断码：`WORKFLOW_NOT_CONFIGURED`、`WORKFLOW_NO_STAGES`、`WORKFLOW_UNKNOWN_ANALYZER`、
+  `WORKFLOW_GATE_FAILED`
+

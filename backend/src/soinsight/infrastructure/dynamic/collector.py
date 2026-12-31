@@ -21,13 +21,17 @@ stays a deliberate human step.
 
 from __future__ import annotations
 
+import json
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..execution import (
     DryRunExecutor,
+    ExecutionRefused,
     ExecutionRequest,
     SandboxSpec,
+    SubprocessSandboxExecutor,
     authorize,
     detect_sandbox,
 )
@@ -38,6 +42,8 @@ __all__ = [
     "CollectorUnavailable",
     "build_driver_plan",
     "dlopen_harness_source",
+    "execute_collector",
+    "execute_requested",
     "resolve_dynamic_gate",
     "spec_to_plan",
 ]
@@ -117,6 +123,7 @@ def resolve_dynamic_gate(
             "authorized": False,
             "reason": authorization.reason,
             "sandbox": None,
+            "sandbox_spec": None,
             "plan": None,
             "diagnostics": [
                 {
@@ -146,6 +153,7 @@ def resolve_dynamic_gate(
             "authorized": True,
             "reason": reason,
             "sandbox": None,
+            "sandbox_spec": None,
             "plan": None,
             "diagnostics": [
                 {
@@ -168,6 +176,7 @@ def resolve_dynamic_gate(
         "authorized": True,
         "reason": "authorized and sandboxed; the plan is ready, no process started",
         "sandbox": spec.name,
+        "sandbox_spec": spec,
         "plan": plan.as_dict(),
         "diagnostics": [],
     }
@@ -368,3 +377,95 @@ def dlopen_harness_source(
             "",
         ]
     )
+
+def execute_requested(config, options: dict | None = None) -> bool:
+    """Real execution needs an explicit second opt-in beyond authorization."""
+    extra = getattr(config, "extra", None) or {}
+    settings = extra.get("dynamic_execution") or {}
+    if isinstance(settings, dict) and settings.get("execute") is True:
+        return True
+    return bool((options or {}).get("execute") is True)
+
+
+def execute_collector(
+    sandbox: SandboxSpec,
+    spec: CollectorSpec,
+    target: Path,
+    *,
+    timeout_seconds: int = 10,
+    memory_mib: int = 512,
+    driver: str | None = None,
+    driver_argv: list[str] | None = None,
+    call_entrypoint: bool = False,
+) -> dict:
+    """Run the collector driver inside the detected sandbox.
+
+    The caller is responsible for the two opt-ins (authorization and
+    ``dynamic_execution.execute``); this function only enforces that a real
+    sandbox primitive is present and parses JSONL driver events.
+    """
+    if sandbox is None:
+        raise CollectorUnavailable("a sandbox primitive is required to execute")
+    if driver_argv:
+        command = [str(item) for item in driver_argv]
+    elif driver:
+        command = [str(driver)]
+    else:
+        command = [sys.executable, "-m", "soinsight.infrastructure.dynamic.driver"]
+    command += [
+        "--kind",
+        spec.kind,
+        "--target",
+        str(target),
+        "--entrypoint",
+        spec.entrypoint or "",
+    ]
+    if call_entrypoint:
+        command.append("--call")
+    request = ExecutionRequest(
+        target=target,
+        argv=tuple(command),
+        timeout_seconds=timeout_seconds,
+        memory_mib=memory_mib,
+        environment=dict(spec.environment),
+    )
+    executor = SubprocessSandboxExecutor(sandbox, allow_execution=True)
+    try:
+        outcome = executor.run(request)
+    except (FileNotFoundError, OSError) as exc:
+        return {
+            "executed": False,
+            "error": f"采集器驱动不可用: {exc}",
+            "events": [],
+            "event_count": 0,
+        }
+    except ExecutionRefused as exc:
+        return {
+            "executed": False,
+            "error": str(exc),
+            "events": [],
+            "event_count": 0,
+        }
+    events: list[dict] = []
+    raw_lines: list[str] = []
+    for line in (outcome.stdout or "").splitlines():
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            if len(raw_lines) < 20:
+                raw_lines.append(text[:500])
+            continue
+        if isinstance(parsed, dict) and len(events) < 500:
+            events.append(parsed)
+    return {
+        "executed": outcome.executed,
+        "returncode": outcome.returncode,
+        "timed_out": outcome.timed_out,
+        "events": events,
+        "event_count": len(events),
+        "raw_stdout": raw_lines,
+        "stderr_tail": (outcome.stderr or "")[-1000:],
+    }

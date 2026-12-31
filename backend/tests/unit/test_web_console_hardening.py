@@ -142,6 +142,35 @@ def test_sample_listing_includes_pe_artifacts(tmp_path, monkeypatch):
     assert "notes.txt" not in names
 
 
+def test_progress_parser_tracks_running_and_finished_analyzers():
+    previous = console._RUN_STATE.get("progress")
+    console._RUN_STATE["progress"] = {
+        "active": True,
+        "total": 0,
+        "completed": 0,
+        "running": [],
+        "current": "",
+        "finished": [],
+        "lines": [],
+        "stage": "",
+    }
+    try:
+        console._handle_progress_line("  progress total 3")
+        console._handle_progress_line("  running basic.file")
+        assert console._RUN_STATE["progress"]["total"] == 3
+        assert console._RUN_STATE["progress"]["current"] == "basic.file"
+        assert console._RUN_STATE["progress"]["stage"] == "正在运行 basic.file"
+
+        console._handle_progress_line("  basic.file success 3 ms")
+        progress = console._RUN_STATE["progress"]
+        assert progress["completed"] == 1
+        assert progress["current"] == ""
+        assert progress["finished"][0]["analyzer_id"] == "basic.file"
+        assert progress["finished"][0]["status"] == "success"
+    finally:
+        console._RUN_STATE["progress"] = previous
+
+
 def test_read_body_reads_exactly_the_declared_length():
     handler = console.Handler.__new__(console.Handler)
 

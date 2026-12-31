@@ -17,7 +17,7 @@ DOCS = ROOT / "docs"
 README = ROOT / "README.md"
 
 #: The numbers the documents must agree with.
-EXPECTED_IMPLEMENTED = 37
+EXPECTED_IMPLEMENTED = 39
 EXPECTED_TOTAL = 47
 
 

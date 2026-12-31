@@ -143,7 +143,12 @@ import socket
 import sys
 
 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+# Windows 上 SO_REUSEADDR 允许绑定到已被监听的端口（端口抢占），
+# 必须改用 SO_EXCLUSIVEADDRUSE 才能可靠判断端口是否被占用。
+if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+else:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
     sock.bind(("127.0.0.1", int(sys.argv[1])))
 except OSError:

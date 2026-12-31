@@ -537,6 +537,13 @@ class _CliProgressObserver(ProgressObserver):
         self._enabled = enabled
         self._lock = Lock()
 
+    def on_run_start(self, event: ProgressEvent) -> None:
+        if not self._enabled:
+            return
+        with self._lock:
+            self._stream.write(f"  progress total {event.total_analyzers}\n")
+            self._stream.flush()
+
     def on_analyzer_start(self, event: ProgressEvent) -> None:
         if not self._enabled:
             return

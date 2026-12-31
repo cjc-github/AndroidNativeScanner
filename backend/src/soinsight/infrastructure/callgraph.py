@@ -19,6 +19,7 @@ keeps the resolver correct for PLT0, ``.plt.sec`` and IRELATIVE layouts.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from .cfg import direct_target
@@ -136,11 +137,30 @@ def _adrp_ldr_target(instructions, position: int) -> int | None:
     return page + offset
 
 
+_ABS_MEMORY_TARGET = re.compile(r"\[(0x[0-9a-fA-F]+)\]")
+
+
+def _indirect_memory_target(operands: str, next_address: int) -> int | None:
+    """Resolve x86/x64 ``call [rip+disp]`` / ``call [abs]`` targets."""
+    if "rip" in operands:
+        return _rip_target(operands, next_address)
+    match = _ABS_MEMORY_TARGET.search(operands)
+    if match:
+        try:
+            return int(match.group(1), 16)
+        except ValueError:
+            return None
+    return None
+
+
 def plt_imports(data: bytes, elf: ElfFile, decode) -> dict[int, str]:
-    """Map each PLT stub address to the imported symbol it dispatches to.
+    """Map each PLT stub / PE IAT slot to the imported symbol it dispatches to.
 
     ``decode(elf)`` returns the decoder profile of the image or ``None``.
     """
+    import_slots = getattr(elf, "import_slots", None)
+    if import_slots is not None:
+        return dict(import_slots)
     slots = relocation_slots(data, elf)
     if not slots:
         return {}
@@ -263,7 +283,12 @@ def build_call_graph(
             if item.mnemonic not in _CALLS:
                 continue
             edge = _resolve_call(
-                item.address, item.op_str, function_starts, imports, symbols
+                item.address,
+                item.op_str,
+                function_starts,
+                imports,
+                symbols,
+                item.address + item.size,
             )
             edges.append(edge)
             if edge.callee is not None:
@@ -281,9 +306,12 @@ def _resolve_call(
     function_starts: dict[int, str],
     imports: dict[int, str],
     symbols: tuple[Symbol, ...],
+    next_address: int | None = None,
 ) -> CallEdge:
     """Classify one call site without guessing an unresolvable target."""
     target = direct_target(operands)
+    if target is None and next_address is not None:
+        target = _indirect_memory_target(operands, next_address)
     if target is None:
         return CallEdge(address, None, None, "indirect")
     if target in imports:

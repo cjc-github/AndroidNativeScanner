@@ -400,6 +400,24 @@ class WebCancelTests(unittest.TestCase):
                 patch.stop()
             thread.join(timeout=20)
 
+    def test_progress_endpoint_reports_idle_and_running_state(self):
+        with urllib.request.urlopen(self.base + "/api/progress", timeout=10) as response:
+            idle = json.load(response)
+        self.assertTrue(idle["ok"])
+        self.assertFalse(idle["running"])
+        self.assertIsNone(idle["progress"])
+
+        with self._analysis_with_fake_child() as (_thread, _holder):
+            with urllib.request.urlopen(
+                self.base + "/api/progress", timeout=10
+            ) as response:
+                active = json.load(response)
+        self.assertTrue(active["ok"])
+        self.assertTrue(active["running"])
+        self.assertIsInstance(active["progress"], dict)
+        self.assertTrue(active["progress"]["active"])
+        self.assertIn("stage", active["progress"])
+
     def test_cancel_kills_the_running_child(self):
         with self._analysis_with_fake_child() as (thread, holder):
             started = time.time()

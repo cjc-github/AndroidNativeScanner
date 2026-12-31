@@ -167,11 +167,11 @@ export function PresetModal() {
         </div>
       </div>
       <div className="modal-foot">
-        <button type="button" className="small" onClick={s.closePresetModal}>
-          取消
-        </button>
         <button type="button" className="primary" onClick={save}>
           {taskMode ? "保存分析项" : "保存"}
+        </button>
+        <button type="button" onClick={s.closePresetModal}>
+          取消
         </button>
       </div>
     </Modal>

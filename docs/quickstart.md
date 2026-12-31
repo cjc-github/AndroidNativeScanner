@@ -151,7 +151,7 @@ python3 backend/server.py --no-open   # 不自动打开浏览器
 
 `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时滚动日志 + 结果摘要，适合不想勾选能力、直接看全量的场景（入口在「设置 → 运行环境」）。
 
-控制台有六个视图：总览 / 项目管理 / 任务管理 / 分析脚本 / 分析结果 / 设置；提供 8 套界面风格（快捷键 1–8 可切换，也可在「设置 → 界面风格」选择）。数据存放：项目 / 任务 / 运行实例存本地文件 `backend/.soinsight/state.json`（不进 git）；分析脚本存 `backend/presets/*.json`（进 git，可随仓库共享），读取时同步进本地 `web.db` 仅作镜像。
+控制台有六个视图：总览 / 项目管理 / 任务管理 / 分析脚本 / 分析结果 / 设置，其中「设置 → 运行环境」可修改单次分析超时上限、上传大小上限、报告保留数量、最大并发分析数、运行结果保留数量/保留天数以及任务保留数量（0 表示不限制）。提供 8 套界面风格（快捷键 1–8 可切换，也可在「设置 → 界面风格」选择）。数据存放：项目 / 任务 / 运行实例存本地文件 `backend/.soinsight/state.json`（不进 git）；分析脚本存 `backend/presets/*.json`（进 git，可随仓库共享），读取时同步进本地 `web.db` 仅作镜像。
 
 主控制台前端是 React 应用，源码在 `frontend/`，构建产物已经提交，运行时不依赖 Node。需要改前端时：
 
@@ -162,12 +162,13 @@ npm run build    # 类型检查 + 构建到 backend/src/soinsight/web
 npm run dev      # 本地开发，/api 代理到 127.0.0.1:8791
 ```
 
-> 仅监听本机 `127.0.0.1`，不上传任何数据到外部网络；非 ELF 文件或非法路径会被直接拒绝。
+> 默认仅监听本机 `127.0.0.1`，不上传任何数据到外部网络；非 ELF 文件或非法路径会被直接拒绝。
+> 监听非回环地址时会自动生成访问令牌并打印首次访问链接（也可通过 `SOINSIGHT_WEB_TOKEN` 指定）；写操作会校验同源 `Origin`，拒绝跨站请求。
 > 分析结果 JSON 会存到 `backend/reports/` 目录，「结果 JSON」Tab 里给出路径与下载入口，页面不内联渲染数 MB 的完整数据。
 
 ## 注意事项
 
-- 六大模块共 47 项能力；架构上，ELF 解析覆盖 17 种 e_machine，PE/COFF 解析支持 PE32/PE32+，指令解码覆盖 x86/x86-64/ARM/AArch64/MIPS/PowerPC/RISC-V/S390/SPARC/SuperH/68K（32 位 ARM 支持 Thumb），交叉引用的引用解析覆盖 x86/ARM/AArch64。已实现 **37/47** 项：`basic.file`、`basic.pe`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`、`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`、`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`；未实现的（AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）调用会返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
+- 六大模块共 47 项能力；架构上，ELF 解析覆盖 17 种 e_machine，PE/COFF 解析支持 PE32/PE32+，指令解码覆盖 x86/x86-64/ARM/AArch64/MIPS/PowerPC/RISC-V/S390/SPARC/SuperH/68K（32 位 ARM 支持 Thumb），交叉引用的引用解析覆盖 x86/ARM/AArch64。已实现 **39/47** 项：`basic.file`、`basic.pe`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.dynamic`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.xref`、`basic.jni`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`advanced.protocol`、`advanced.file-format`、`advanced.library`、`advanced.compiler`、`advanced.obfuscation`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading`、`dynamic.trace`、`dynamic.arguments`、`dynamic.memory`、`dynamic.syscalls`、`dynamic.coverage`、`automation.binary-diff`、`automation.fuzz-target`、`automation.harness`、`automation.seed`、`automation.report`、`automation.crash-cluster`、`automation.workflow`；未实现的（AI 族 8 项）调用会返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 - `--module` 是严格展开（要求模块内能力全部已实现），日常请用 `--module-available`。
 - V1 旧入口仍可用：`python3 backend/main.py libfoo.so`。
 

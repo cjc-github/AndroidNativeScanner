@@ -83,11 +83,11 @@ export function ProjectModal() {
         />
       </div>
       <div className="modal-foot">
-        <button type="button" className="small" onClick={s.closeProjectModal}>
-          取消
-        </button>
         <button type="button" className="primary" onClick={create}>
           创建项目
+        </button>
+        <button type="button" onClick={s.closeProjectModal}>
+          取消
         </button>
       </div>
     </Modal>
@@ -178,11 +178,11 @@ export function EditModal() {
         />
       </div>
       <div className="modal-foot">
-        <button type="button" className="small" onClick={s.closeEditModal}>
-          取消
-        </button>
         <button type="button" className="primary" onClick={save}>
           保存
+        </button>
+        <button type="button" onClick={s.closeEditModal}>
+          取消
         </button>
       </div>
     </Modal>
@@ -207,11 +207,11 @@ export function ConfirmModal() {
         </p>
       </div>
       <div className="modal-foot">
-        <button type="button" className="small" onClick={s.closeConfirm}>
-          取消
-        </button>
         <button type="button" className="primary danger" onClick={s.confirmOk}>
           {s.confirm?.okText || "确认删除"}
+        </button>
+        <button type="button" onClick={s.closeConfirm}>
+          取消
         </button>
       </div>
     </Modal>

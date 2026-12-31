@@ -158,9 +158,9 @@ AI 族整体不实现：它需要 Provider 抽象（本地优先策略）、隐�
 | `automation fuzz-target TARGET` | `automation.fuzz-target` | Fuzz Target 识别 | 已实现（静态版） |
 | `automation harness TARGET` | `automation.harness` | Harness 生成 | 已实现（模板型） |
 | `automation seed TARGET` | `automation.seed` | Seed 生成 | 已实现 |
-| `automation crash-cluster TARGET` | `automation.crash-cluster` | Crash 聚类 | 外壳 |
+| `automation crash-cluster TARGET` | `automation.crash-cluster` | Crash 聚类 | 已实现 |
 | `automation report TARGET` | `automation.report` | 报告自动化 | 已实现 |
-| `automation workflow TARGET` | `automation.workflow` | 批处理、Profile、CI Gate 和工作流编排 | 外壳 |
+| `automation workflow TARGET` | `automation.workflow` | 批处理、Profile、CI Gate 和工作流编排 | 已实现 |
 
 Web 控制台有**两个入口**，指向同一份实现（`soinsight/web/console.py`）：
 
@@ -228,7 +228,7 @@ automation.harness
 
 ## 5. 当前实现状态
 
-**37/47 项能力已接入真实 Analyzer**，其余 10 项只有目录与命令外壳（调用返回
+**39/47 项能力已接入真实 Analyzer**，其余 8 项只有目录与命令外壳（调用返回
 `ANALYSIS_PLAN_ERROR`，退出码 3）。逐项清单见 [功能实现状态清单](feature-status.md)，
 可运行 `soinsight modules list` 现场核对。
 
@@ -253,8 +253,8 @@ automation.harness
 未实现：
 
 - AI 族 8 项（`ai.*`）：需要 Provider 抽象、隐私防护与成本治理；
-- `automation.crash-cluster`：输入来自真实 fuzz 崩溃语料；
-- `automation.workflow`：阶段编排引擎；
+- `automation.crash-cluster`：已实现：读取 `corpus_dir` 崩溃报告目录并按信号 + 栈顶帧聚类；
+- `automation.workflow`：已实现声明式阶段评估与门禁；
 - 动态分析的**真实采集器**（ptrace/frida/eBPF）与事件流；
 - 报告的机器可校验 JSON Schema、外部插件兼容协议、跨阶段资源预算；
 - License 与 V1/V2 Golden 回归（CI 已建立：`.github/workflows/tests.yml`）。

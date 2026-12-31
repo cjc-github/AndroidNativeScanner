@@ -12,6 +12,9 @@ from ..core.models import (
 )
 from ..infrastructure.binary_diff import diff_functions
 from ..infrastructure.elf import ElfFormatError, parse_elf
+from ..infrastructure.formats import detect_file_format
+from ..infrastructure.pe import PeFormatError
+from ..infrastructure.pe.adapter import parse_pe_image
 
 ANALYZER_ID = "automation.binary-diff"
 
@@ -23,12 +26,12 @@ class AutomationBinaryDiffAnalyzer(Analyzer):
         id=ANALYZER_ID,
         name="Binary Diff",
         version="1.0.0",
-        description="Diff the function symbol sets of two ELF images.",
+        description="Diff the function symbol sets of two ELF or PE images.",
         requires=(),
         # A two-input diff is only meaningful when both paths are configured;
         # a plain single-target scan must never pull it in by default.
         default_enabled=False,
-        supported_formats=("elf",),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
@@ -64,7 +67,7 @@ class AutomationBinaryDiffAnalyzer(Analyzer):
                 Diagnostic(
                     code="DIFF_INVALID_ELF",
                     level=DiagnosticLevel.ERROR,
-                    message=f"'{bad}' is not a valid ELF image.",
+                    message=f"'{bad}' is not a valid ELF or PE image.",
                     analyzer_id=ANALYZER_ID,
                 )
             )
@@ -161,13 +164,23 @@ def _load_target(context, side: str):
 
 
 def _function_records(path: str) -> tuple[dict, ...] | None:
-    """Defined function symbols of an image; ``None`` when it is not an ELF."""
+    """Defined function symbols of an ELF/PE image; ``None`` otherwise."""
     try:
-        elf = parse_elf(path)
-    except (ElfFormatError, OSError):
+        fmt = detect_file_format(path)
+    except OSError:
         return None
+    if fmt == "pe":
+        try:
+            image = parse_pe_image(path)
+        except (PeFormatError, OSError):
+            return None
+    else:
+        try:
+            image = parse_elf(path)
+        except (ElfFormatError, OSError):
+            return None
     records = []
-    for symbol in elf.symbols:
+    for symbol in image.symbols:
         if not symbol.is_defined or not symbol.is_function or symbol.value <= 0:
             continue
         records.append(

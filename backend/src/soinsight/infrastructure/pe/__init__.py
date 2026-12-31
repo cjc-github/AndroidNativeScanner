@@ -2,6 +2,10 @@
 
 from .parser import PeFormatError, parse_pe, parse_pe_bytes
 from .structures import (
+    PeAuthenticodeInfo,
+    PeCertificateEntry,
+    PeCertificateInfo,
+    PeClrInfo,
     PeDataDirectory,
     PeDebugEntry,
     PeExportFunction,
@@ -12,9 +16,14 @@ from .structures import (
     PeImportFunction,
     PeResource,
     PeSection,
+    PeTlsInfo,
 )
 
 __all__ = [
+    "PeAuthenticodeInfo",
+    "PeCertificateEntry",
+    "PeCertificateInfo",
+    "PeClrInfo",
     "PeDataDirectory",
     "PeDebugEntry",
     "PeExportFunction",
@@ -26,6 +35,7 @@ __all__ = [
     "PeImportFunction",
     "PeResource",
     "PeSection",
+    "PeTlsInfo",
     "parse_pe",
     "parse_pe_bytes",
 ]

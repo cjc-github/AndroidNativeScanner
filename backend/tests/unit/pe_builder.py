@@ -210,3 +210,217 @@ def build_pe32_minimal() -> bytes:
     struct.pack_into("<I", image, opt + 60, 0x200)
     struct.pack_into("<I", image, opt + 108, 0)
     return bytes(image)
+
+def _version_block(key: str, value: bytes, value_length: int, value_type: int, children=()) -> bytes:
+    """Build one VS_VERSIONINFO node with 4-byte aligned value/children."""
+    key_bytes = key.encode("utf-16le") + b"\x00\x00"
+    body = key_bytes
+    body += b"\x00" * ((-(6 + len(body))) % 4)
+    body += value
+    body += b"\x00" * ((-(6 + len(body))) % 4)
+    for child in children:
+        body += child
+    total = 6 + len(body)
+    return struct.pack("<HHH", total, value_length, value_type) + body
+
+
+def _build_version_info_blob() -> bytes:
+    fixed = struct.pack(
+        "<13I",
+        0xFEEF04BD,
+        0x00010000,
+        0x00010002,
+        0x00030004,
+        0x00050006,
+        0x00070008,
+        0x0000003F,
+        0,
+        0x00040004,
+        1,
+        0,
+        0,
+        0,
+    )
+    leaf_company = _version_block(
+        "CompanyName",
+        "SOInsight".encode("utf-16le") + b"\x00\x00",
+        11,
+        1,
+    )
+    leaf_product = _version_block(
+        "ProductName",
+        "SOInsight PE".encode("utf-16le") + b"\x00\x00",
+        13,
+        1,
+    )
+    table = _version_block("040904B0", b"", 0, 1, (leaf_company, leaf_product))
+    string_info = _version_block("StringFileInfo", b"", 0, 1, (table,))
+    translation = _version_block(
+        "Translation",
+        struct.pack("<HH", 0x0409, 0x04B0),
+        4,
+        0,
+    )
+    var_info = _version_block("VarFileInfo", b"", 0, 1, (translation,))
+    return _version_block(
+        "VS_VERSION_INFO",
+        fixed,
+        52,
+        0,
+        (string_info, var_info),
+    )
+
+
+def _der(tag: int, content: bytes) -> bytes:
+    length = len(content)
+    if length < 0x80:
+        header = bytes([length])
+    else:
+        encoded = length.to_bytes((length.bit_length() + 7) // 8, "big")
+        header = bytes([0x80 | len(encoded)]) + encoded
+    return bytes([tag]) + header + content
+
+
+def _der_oid(text: str) -> bytes:
+    parts = [int(item) for item in text.split(".")]
+    body = bytes([parts[0] * 40 + parts[1]])
+    for value in parts[2:]:
+        stack = [value & 0x7F]
+        value >>= 7
+        while value:
+            stack.append(0x80 | (value & 0x7F))
+            value >>= 7
+        body += bytes(reversed(stack))
+    return _der(0x06, body)
+
+
+def _der_name(common_name: str) -> bytes:
+    atv = _der(0x30, _der_oid("2.5.4.3") + _der(0x0C, common_name.encode("utf-8")))
+    return _der(0x30, _der(0x31, atv))
+
+
+def _build_pkcs7_with_certificate() -> bytes:
+    algorithm = _der(0x30, _der_oid("1.2.840.113549.1.1.11") + _der(0x05, b""))
+    tbs = _der(
+        0x30,
+        _der(0x02, b"\x01")
+        + algorithm
+        + _der_name("SOInsight CA")
+        + _der(0x30, _der(0x17, b"250101000000Z") + _der(0x17, b"260101000000Z"))
+        + _der_name("SOInsight Test")
+        + _der(0x30, b""),
+    )
+    certificate = _der(
+        0x30,
+        tbs + algorithm + _der(0x03, b"\x00\x00"),
+    )
+    signed_data = _der(
+        0x30,
+        _der(0x02, b"\x01")
+        + _der(0x31, b"")
+        + _der(0xA0, certificate),
+    )
+    content_info = _der(
+        0x30,
+        _der_oid("1.2.840.113549.1.7.2") + _der(0xA0, signed_data),
+    )
+    return content_info
+
+
+def build_pe64_extended() -> bytes:
+    """PE32+ DLL with delay import, TLS, load config, version info, CLR, cert."""
+    image = bytearray(build_pe64())
+    target_size = 0x1400
+    image.extend(b"\x00" * (target_size - len(image)))
+
+    # Extend .rdata so RVAs 0x2400..0x2E00 map to file offsets 0xA00..0x1400.
+    section2 = 0x148 + 40
+    struct.pack_into("<I", image, section2 + 8, 0xE00)   # VirtualSize
+    struct.pack_into("<I", image, section2 + 16, 0xE00)  # SizeOfRawData
+
+    directories = 0xC8
+
+    def write_rva(rva: int, blob: bytes) -> None:
+        offset = 0x600 + (rva - 0x2000)
+        image[offset : offset + len(blob)] = blob
+
+    # Code in .text at the exported function RVA 0x1010:
+    # lea rax, [rip + disp] -> string at RVA 0x23C0
+    # call qword ptr [rip + disp] -> IAT slot at RVA 0x2140 (CreateFileW)
+    lea_disp = 0x23C0 - 0x1017
+    call_disp = 0x2140 - 0x101D
+    code = b"\x48\x8d\x05" + struct.pack("<i", lea_disp)
+    code += b"\xff\x15" + struct.pack("<i", call_disp)
+    image[0x400 + 0x10 : 0x400 + 0x10 + len(code)] = code
+
+    # Delay import directory at RVA 0x2400.
+    struct.pack_into(
+        "<IIIIIIII",
+        image, 0xA00,
+        1, 0x2440, 0, 0x2460, 0x2450, 0, 0, 0,
+    )
+    write_rva(0x2440, b"USER32.dll\x00")
+    write_rva(0x2450, struct.pack("<QQ", 0x2480, 0))
+    write_rva(0x2460, struct.pack("<QQ", 0x2480, 0))
+    write_rva(0x2480, struct.pack("<H", 0x10) + b"MessageBoxA\x00")
+    struct.pack_into("<II", image, directories + 13 * 8, 0x2400, 0x40)
+
+    # TLS directory at RVA 0x2500 with two callbacks at RVA 0x25A0.
+    struct.pack_into(
+        "<QQQQII",
+        image, 0xB00,
+        0x180002580, 0x180002590, 0x180002590, 0x1800025A0, 0, 0,
+    )
+    struct.pack_into(
+        "<QQQ", image, 0xBA0, 0x180001010, 0x180001030, 0
+    )
+    struct.pack_into("<II", image, directories + 9 * 8, 0x2500, 0x28)
+
+    # Load config at RVA 0x2600.
+    load_config_size = 0xB0
+    struct.pack_into("<I", image, 0xC00, load_config_size)
+    struct.pack_into("<I", image, 0xC04, 0x12345678)
+    struct.pack_into("<HH", image, 0xC08, 1, 2)
+    struct.pack_into("<Q", image, 0xC00 + 88, 0x180002680)   # SecurityCookie
+    struct.pack_into("<Q", image, 0xC00 + 96, 0x1800026A0)   # SEHandlerTable
+    struct.pack_into("<Q", image, 0xC00 + 104, 2)            # SEHandlerCount
+    struct.pack_into("<Q", image, 0xC00 + 112, 0x1800026C0)  # GuardCFCheck
+    struct.pack_into("<Q", image, 0xC00 + 120, 0x1800026C8)  # GuardCFDispatch
+    struct.pack_into("<Q", image, 0xC00 + 128, 0x180002700)  # GuardCFFunctionTable
+    struct.pack_into("<Q", image, 0xC00 + 136, 4)            # GuardCFFunctionCount
+    struct.pack_into("<I", image, 0xC00 + 144, 0x500)        # GuardFlags
+    struct.pack_into("<II", image, directories + 10 * 8, 0x2600, load_config_size)
+
+    # Version resource data at RVA 0x2700; update the resource data entry.
+    version_blob = _build_version_info_blob()
+    write_rva(0x2700, version_blob)
+    image[0x848:0x84C] = struct.pack("<I", 0x2700)
+    image[0x84C:0x850] = struct.pack("<I", len(version_blob))
+
+    # CLR header at RVA 0x2B00 with metadata root at RVA 0x2B40.
+    struct.pack_into(
+        "<IHHIIII",
+        image, 0x1100,
+        72, 2, 5, 0x2B40, 0x80, 1, 0x06000001,
+    )
+    metadata = bytearray()
+    metadata += struct.pack("<IHHI", 0x424A5342, 1, 1, 0)
+    version = b"v4.0.30319\x00\x00"
+    metadata += struct.pack("<I", len(version)) + version
+    metadata += struct.pack("<HH", 0, 2)
+    for offset, size, name in ((0x80, 0x20, b"#~\x00"), (0xA0, 0x10, b"#Strings\x00")):
+        metadata += struct.pack("<II", offset, size)
+        padded = name + b"\x00" * ((-len(name)) % 4)
+        metadata += padded
+    image[0x1140 : 0x1140 + len(metadata)] = metadata
+    struct.pack_into("<II", image, directories + 14 * 8, 0x2B00, 72)
+
+    # Authenticode WIN_CERTIFICATE at file offset 0x1200.
+    pkcs7 = _build_pkcs7_with_certificate()
+    cert_length = 8 + len(pkcs7)
+    aligned = (cert_length + 7) & ~7
+    struct.pack_into("<IHH", image, 0x1200, cert_length, 0x0200, 2)
+    image[0x1208 : 0x1208 + len(pkcs7)] = pkcs7
+    struct.pack_into("<II", image, directories + 4 * 8, 0x1200, aligned)
+
+    return bytes(image)

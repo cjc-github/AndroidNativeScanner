@@ -25,6 +25,8 @@ from ..core.models import (
 from ..infrastructure.dynamic.collector import (
     build_driver_plan,
     dlopen_harness_source,
+    execute_collector,
+    execute_requested,
     resolve_dynamic_gate,
 )
 
@@ -106,14 +108,64 @@ class DynamicCollectorAnalyzer(Analyzer):
                 arguments=self.harness_arguments(context),
             )
 
+        execution = None
+        if (
+            gate["state"] == "planned"
+            and spec is not None
+            and execute_requested(context.config, options)
+        ):
+            execution = execute_collector(
+                gate.get("sandbox_spec"),
+                spec,
+                target.real_path,
+                timeout_seconds=options["timeout_seconds"],
+                memory_mib=options["memory_mib"],
+                driver=options.get("driver"),
+                driver_argv=options.get("driver_argv"),
+                call_entrypoint=options.get("call_entrypoint", False),
+            )
+            if execution.get("executed"):
+                diagnostics.append(
+                    Diagnostic(
+                        code="DYNAMIC_EXECUTION_COMPLETED",
+                        level=DiagnosticLevel.INFO,
+                        message=(
+                            f"采集器已在沙箱中执行（exit={execution.get('returncode')}，"
+                            f"事件 {execution.get('event_count', 0)} 条）"
+                        ),
+                        analyzer_id=self.metadata.id,
+                    )
+                )
+            else:
+                diagnostics.append(
+                    Diagnostic(
+                        code="DYNAMIC_DRIVER_UNAVAILABLE",
+                        level=DiagnosticLevel.WARNING,
+                        message=str(execution.get("error") or "采集器驱动不可用"),
+                        analyzer_id=self.metadata.id,
+                    )
+                )
+        elif gate["state"] == "planned":
+            diagnostics.append(
+                Diagnostic(
+                    code="DYNAMIC_DRY_RUN",
+                    level=DiagnosticLevel.INFO,
+                    message=(
+                        "已生成沙箱执行计划，但未启动任何进程："
+                        "设置 dynamic_execution.execute: true 后才执行真实采集器。"
+                    ),
+                    analyzer_id=self.metadata.id,
+                )
+            )
+        executed = bool(execution and execution.get("executed"))
         return AnalysisResult(
             analyzer_id=self.metadata.id,
             analyzer_version=self.metadata.version,
             status=AnalysisStatus.SUCCESS,
             data={
                 "kind": self.collector_kind,
-                "executed": False,
-                "state": gate["state"],
+                "executed": executed,
+                "state": "executed" if executed else gate["state"],
                 "authorized": gate["authorized"],
                 "reason": gate["reason"],
                 "sandbox": gate["sandbox"],
@@ -121,6 +173,9 @@ class DynamicCollectorAnalyzer(Analyzer):
                 "entrypoint": entrypoint,
                 "spec": spec.as_dict() if spec else None,
                 "harness": harness,
+                "events": execution.get("events", []) if execution else [],
+                "event_count": execution.get("event_count", 0) if execution else 0,
+                "execution": execution,
                 **facts,
             },
             diagnostics=diagnostics,
@@ -147,7 +202,7 @@ class DynamicCollectorAnalyzer(Analyzer):
             f"=== 动态采集: {data.get('kind', '')} ===",
             f"状态: {data.get('state')}",
         ]
-        if data.get("state") == "planned":
+        if data.get("state") in ("planned", "executed"):
             plan = data.get("plan") or {}
             lines.append(f"沙箱: {data.get('sandbox')}")
             lines.append("执行计划（未启动）:")
@@ -158,6 +213,8 @@ class DynamicCollectorAnalyzer(Analyzer):
             )
             if data.get("entrypoint"):
                 lines.append(f"入口: {data['entrypoint']}")
+            if data.get("state") == "executed":
+                lines.append(f"已执行: 事件 {data.get('event_count', 0)} 条")
         else:
             lines.append(f"原因: {data.get('reason')}")
         for key, value in self.fact_lines(data):
@@ -178,6 +235,10 @@ def _resolve_options(context, analyzer_id: str) -> dict:
         "timeout_seconds": 10,
         "memory_mib": 512,
         "entrypoint": "",
+        "execute": False,
+        "driver": "",
+        "driver_argv": [],
+        "call_entrypoint": False,
     }
 
     sandbox = declared.get("sandbox")
@@ -193,4 +254,14 @@ def _resolve_options(context, analyzer_id: str) -> dict:
             except (TypeError, ValueError):
                 value = resolved[key]
             resolved[key] = max(1, value)
+    if isinstance(declared.get("execute"), bool):
+        resolved["execute"] = declared["execute"]
+    if isinstance(declared.get("call_entrypoint"), bool):
+        resolved["call_entrypoint"] = declared["call_entrypoint"]
+    driver = declared.get("driver")
+    if isinstance(driver, str) and driver.strip():
+        resolved["driver"] = driver.strip()
+    driver_argv = declared.get("driver_argv")
+    if isinstance(driver_argv, list) and all(isinstance(item, str) for item in driver_argv):
+        resolved["driver_argv"] = list(driver_argv)
     return resolved

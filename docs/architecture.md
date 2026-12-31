@@ -229,7 +229,7 @@ Scheduler 产生 `success`、`failed`、`skipped`、`timeout`、`cancelled`、`c
 | 扩展点 | 用途 | 当前状态 |
 |---|---|---|
 | Module Catalog | 产品模块与能力发现 | 已实现六大模块 |
-| Analyzer | 提取/转换事实 | SDK 可用；已注册 37 个内置 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，明细见 [功能实现状态清单](feature-status.md)） |
+| Analyzer | 提取/转换事实 | SDK 可用；已注册 39 个内置 Analyzer（basic 14 / advanced 8 / security 5 / dynamic 5 / automation 5，明细见 [功能实现状态清单](feature-status.md)） |
 | Rule | 从事实形成 Finding | SDK 和 Runtime 可用；内置三条安全规则（`security.sensitive-string` / `security.hardcoded-url` / `security.encoded-payload`） |
 | Profile | 组合能力 | Registry 可用，内置 `quick`/`security` |
 | Renderer | 输出格式 | Text/JSON/Markdown/HTML/SARIF 已实现 |
@@ -259,7 +259,7 @@ core 不依赖 cli/modules/具体 analyzer
 
 ## 10. 当前差距
 
-1. 为能力目录接入更多真实 Analyzer 和跨域依赖（当前 36/46 项能力已接入，剩余为 AI 族 8 项与 `automation.crash-cluster`/`automation.workflow`）；
+1. 为能力目录接入更多真实 Analyzer 和跨域依赖（当前 39/47 项能力已接入，剩余为 AI 族 8 项）；
 2. 结果集模型仍缺（多目标与目录批量已完成：`scan` 多路径 + `--include`/`--exclude`，逐目标执行并聚合退出码）；
 3. 内置 deep/ci Profile（`quick`/`security` 已实现）；
 4. 跨阶段资源预算（stage 并发、看门狗与取消已实现）；

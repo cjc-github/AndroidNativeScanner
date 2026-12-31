@@ -26,7 +26,7 @@ from ..infrastructure.disasm import (
     mode_for_address,
     resolvable_families,
 )
-from ..infrastructure.elf import ElfFormatError, parse_elf
+from ._image import parse_target_image
 from ..infrastructure.strings import extract_strings
 from ..infrastructure.xref import decode_references
 
@@ -57,25 +57,25 @@ class BasicXrefAnalyzer(Analyzer):
             "Resolve instruction operands to the string literals they point at."
         ),
         requires=("basic.disasm",),
-        supported_formats=("elf",),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
         options = _resolve_options(context)
         diagnostics: list[Diagnostic] = []
 
-        try:
-            elf = parse_elf(target.real_path)
-        except ElfFormatError as exc:
+        _fmt, elf, error = parse_target_image(target, context)
+        if error is not None:
+            code, message = error
             return AnalysisResult(
                 analyzer_id=ANALYZER_ID,
                 analyzer_version=self.metadata.version,
                 status=AnalysisStatus.FAILED,
                 diagnostics=[
                     Diagnostic(
-                        code="INVALID_ELF",
+                        code=code,
                         level=DiagnosticLevel.ERROR,
-                        message=str(exc),
+                        message=message,
                         analyzer_id=ANALYZER_ID,
                     )
                 ],

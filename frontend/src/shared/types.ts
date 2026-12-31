@@ -1,3 +1,5 @@
+import type { BinaryKind } from "./fileType";
+
 export type ViewName =
   | "overview"
   | "config"
@@ -15,6 +17,25 @@ export interface Toast {
   kind: ToastKind;
 }
 
+export interface AppSettings {
+  analysis_timeout_seconds: number;
+  max_upload_mb: number;
+  max_reports_kept: number;
+  max_concurrent_analyses: number;
+  max_results_kept: number;
+  result_retention_days: number;
+  max_tasks_kept: number;
+}
+
+export interface StorageStats {
+  results_files: number;
+  results_bytes: number;
+  uploads_files: number;
+  uploads_bytes: number;
+  reports_files: number;
+  reports_bytes: number;
+}
+
 export interface Health {
   ok: boolean;
   version: string;
@@ -23,6 +44,7 @@ export interface Health {
   repo_root: string;
   registered_analyzers: string[];
   analysis_timeout_seconds: number;
+  settings?: AppSettings;
   catalog_error?: string;
   [key: string]: unknown;
 }
@@ -55,6 +77,7 @@ export interface Task {
   capabilities?: string[];
   modules?: string;
   created_at: number;
+  updated_at?: number;
   finding_count?: number;
   run_count?: number;
   duration_ms?: number;
@@ -65,9 +88,11 @@ export interface Run {
   id: number;
   task_id: number;
   seq: number;
+  project_id?: number;
   project_name?: string;
   task_name?: string;
   target_name?: string;
+  target_path?: string;
   status: string;
   mode?: string;
   capabilities?: string[];
@@ -79,6 +104,8 @@ export interface Run {
   exit_code?: number;
   error_message?: string;
   result?: AnalyzeResponse | null;
+  result_lazy?: boolean;
+  queue_state?: string;
   [key: string]: unknown;
 }
 
@@ -262,4 +289,6 @@ export interface Target {
   size: number | null;
   path?: string;
   file?: File;
+  detectedType?: BinaryKind;
+  typeChecking?: boolean;
 }

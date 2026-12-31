@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useConsole } from "../state";
 import { ChevronSvg, KV } from "../components/common";
 import { CAP_META } from "../shared/meta";
+import { fmtBytes } from "../shared/format";
 import { STYLE_LABELS, STYLE_ORDER } from "../shared/styles";
 import type { CatalogModule } from "../shared/types";
 
@@ -103,10 +104,119 @@ const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
   { key: "caps", label: "分析能力" },
 ];
 
+type SettingsDraft = {
+  analysis_timeout_seconds: string;
+  max_upload_mb: string;
+  max_reports_kept: string;
+  max_concurrent_analyses: string;
+  max_results_kept: string;
+  result_retention_days: string;
+  max_tasks_kept: string;
+};
+
+const SETTING_RULES: {
+  key: keyof SettingsDraft;
+  label: string;
+  min: number;
+  max: number;
+}[] = [
+  { key: "analysis_timeout_seconds", label: "单次分析超时上限", min: 10, max: 3600 },
+  { key: "max_upload_mb", label: "上传文件大小上限", min: 1, max: 1024 },
+  { key: "max_reports_kept", label: "报告保留数量", min: 1, max: 200 },
+  { key: "max_concurrent_analyses", label: "最大并发分析数", min: 1, max: 8 },
+  { key: "max_results_kept", label: "运行结果保留数量", min: 0, max: 5000 },
+  { key: "result_retention_days", label: "结果按天保留", min: 0, max: 3650 },
+  { key: "max_tasks_kept", label: "任务保留数量", min: 0, max: 10000 },
+];
+
+const DEFAULT_SETTINGS_DRAFT: SettingsDraft = {
+  analysis_timeout_seconds: "180",
+  max_upload_mb: "128",
+  max_reports_kept: "20",
+  max_concurrent_analyses: "2",
+  max_results_kept: "200",
+  result_retention_days: "0",
+  max_tasks_kept: "0",
+};
+
 export function SettingsView() {
   const s = useConsole();
   const [tab, setTab] = useState<SettingsTab>("style");
+  const [draft, setDraft] = useState<SettingsDraft>({
+    analysis_timeout_seconds: String(s.settings.analysis_timeout_seconds),
+    max_upload_mb: String(s.settings.max_upload_mb),
+    max_reports_kept: String(s.settings.max_reports_kept),
+    max_concurrent_analyses: String(s.settings.max_concurrent_analyses),
+    max_results_kept: String(s.settings.max_results_kept),
+    result_retention_days: String(s.settings.result_retention_days),
+    max_tasks_kept: String(s.settings.max_tasks_kept),
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
   const h = s.health;
+
+  useEffect(() => {
+    void s.loadStorageStats();
+  }, [s.loadStorageStats]);
+
+  useEffect(() => {
+    setDraft({
+      analysis_timeout_seconds: String(s.settings.analysis_timeout_seconds),
+      max_upload_mb: String(s.settings.max_upload_mb),
+      max_reports_kept: String(s.settings.max_reports_kept),
+      max_concurrent_analyses: String(s.settings.max_concurrent_analyses),
+      max_results_kept: String(s.settings.max_results_kept),
+      result_retention_days: String(s.settings.result_retention_days),
+      max_tasks_kept: String(s.settings.max_tasks_kept),
+    });
+  }, [
+    s.settings.analysis_timeout_seconds,
+    s.settings.max_upload_mb,
+    s.settings.max_reports_kept,
+    s.settings.max_concurrent_analyses,
+    s.settings.max_results_kept,
+    s.settings.result_retention_days,
+    s.settings.max_tasks_kept,
+  ]);
+
+  const updateDraft = (key: keyof SettingsDraft, value: string) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const validateDraft = (): string | null => {
+    for (const rule of SETTING_RULES) {
+      const raw = draft[rule.key].trim();
+      if (!/^-?\d+$/.test(raw)) {
+        return `${rule.label}必须是整数`;
+      }
+      const value = Number(raw);
+      if (value < rule.min || value > rule.max) {
+        return `${rule.label}必须在 ${rule.min}-${rule.max} 之间`;
+      }
+    }
+    return null;
+  };
+
+  const submitSettings = async () => {
+    const error = validateDraft();
+    if (error) {
+      s.showError(error);
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      await s.saveSettings({
+        analysis_timeout_seconds: Number(draft.analysis_timeout_seconds),
+        max_upload_mb: Number(draft.max_upload_mb),
+        max_reports_kept: Number(draft.max_reports_kept),
+        max_concurrent_analyses: Number(draft.max_concurrent_analyses),
+        max_results_kept: Number(draft.max_results_kept),
+        result_retention_days: Number(draft.result_retention_days),
+        max_tasks_kept: Number(draft.max_tasks_kept),
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const moveTab = (delta: number) => {
     const index = SETTINGS_TABS.findIndex((item) => item.key === tab);
@@ -198,10 +308,163 @@ export function SettingsView() {
                   ["平台", h.platform],
                   ["仓库根目录", h.repo_root],
                   ["已注册 Analyzer", String(h.registered_analyzers.length)],
-                  ["单次分析超时上限", h.analysis_timeout_seconds + " s"],
+                  ["单次分析超时上限", s.settings.analysis_timeout_seconds + " s"],
+                  ["上传文件大小上限", s.settings.max_upload_mb + " MiB"],
+                  ["报告保留数量", s.settings.max_reports_kept + " 份"],
+                  ["最大并发分析数", String(s.settings.max_concurrent_analyses)],
+                  ["运行结果保留数量", s.settings.max_results_kept + " 条"],
+                  [
+                    "结果按天保留",
+                    s.settings.result_retention_days > 0
+                      ? s.settings.result_retention_days + " 天"
+                      : "不按天数清理",
+                  ],
+                  [
+                    "任务保留数量",
+                    s.settings.max_tasks_kept > 0
+                      ? s.settings.max_tasks_kept + " 个"
+                      : "不自动清理",
+                  ],
+                  [
+                    "结果文件占用",
+                    s.storageStats
+                      ? s.storageStats.results_files +
+                        " 个 · " +
+                        fmtBytes(s.storageStats.results_bytes)
+                      : "—",
+                  ],
+                  [
+                    "上传文件占用",
+                    s.storageStats
+                      ? s.storageStats.uploads_files +
+                        " 个 · " +
+                        fmtBytes(s.storageStats.uploads_bytes)
+                      : "—",
+                  ],
+                  [
+                    "分析报告占用",
+                    s.storageStats
+                      ? s.storageStats.reports_files +
+                        " 个 · " +
+                        fmtBytes(s.storageStats.reports_bytes)
+                      : "—",
+                  ],
                 ]}
               />
             )}
+            <form
+              className="settings-form"
+              noValidate
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitSettings();
+              }}
+            >
+              <h3 className="settings-subtitle">可修改参数</h3>
+              <div className="settings-field">
+                <label htmlFor="setting-timeout">单次分析超时上限（秒）</label>
+                <input
+                  id="setting-timeout"
+                  type="number"
+                  min={10}
+                  max={3600}
+                  step={1}
+                  value={draft.analysis_timeout_seconds}
+                  onChange={(e) => updateDraft("analysis_timeout_seconds", e.target.value)}
+                />
+                <p className="hint">范围 10–3600 秒，超过后自动终止当前分析子进程。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-upload">上传文件大小上限（MiB）</label>
+                <input
+                  id="setting-upload"
+                  type="number"
+                  min={1}
+                  max={1024}
+                  step={1}
+                  value={draft.max_upload_mb}
+                  onChange={(e) => updateDraft("max_upload_mb", e.target.value)}
+                />
+                <p className="hint">范围 1–1024 MiB，用于限制单次请求上传文件的大小。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-reports">报告保留数量（份）</label>
+                <input
+                  id="setting-reports"
+                  type="number"
+                  min={1}
+                  max={200}
+                  step={1}
+                  value={draft.max_reports_kept}
+                  onChange={(e) => updateDraft("max_reports_kept", e.target.value)}
+                />
+                <p className="hint">范围 1–200 份，超出后自动清理最早生成的分析报告。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-concurrency">最大并发分析数</label>
+                <input
+                  id="setting-concurrency"
+                  type="number"
+                  min={1}
+                  max={8}
+                  step={1}
+                  value={draft.max_concurrent_analyses}
+                  onChange={(e) => updateDraft("max_concurrent_analyses", e.target.value)}
+                />
+                <p className="hint">范围 1–8；超出的后台分析任务会进入队列等待执行。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-results">运行结果保留数量（条）</label>
+                <input
+                  id="setting-results"
+                  type="number"
+                  min={0}
+                  max={5000}
+                  step={1}
+                  value={draft.max_results_kept}
+                  onChange={(e) => updateDraft("max_results_kept", e.target.value)}
+                />
+                <p className="hint">范围 0–5000；0 表示不按数量清理，超出后自动清理最早的已完成实例及结果文件。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-result-days">结果按天保留（天）</label>
+                <input
+                  id="setting-result-days"
+                  type="number"
+                  min={0}
+                  max={3650}
+                  step={1}
+                  value={draft.result_retention_days}
+                  onChange={(e) => updateDraft("result_retention_days", e.target.value)}
+                />
+                <p className="hint">范围 0–3650；0 表示不按天数清理，仅按保留数量清理。</p>
+              </div>
+              <div className="settings-field">
+                <label htmlFor="setting-tasks">任务保留数量（个）</label>
+                <input
+                  id="setting-tasks"
+                  type="number"
+                  min={0}
+                  max={10000}
+                  step={1}
+                  value={draft.max_tasks_kept}
+                  onChange={(e) => updateDraft("max_tasks_kept", e.target.value)}
+                />
+                <p className="hint">范围 0–10000；0 表示不自动清理任务，否则保留最新的任务并清理旧任务及上传文件。</p>
+              </div>
+              <div className="settings-actions">
+                <button type="submit" className="primary" disabled={savingSettings}>
+                  {savingSettings ? "保存中…" : "保存设置"}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => setDraft({ ...DEFAULT_SETTINGS_DRAFT })}
+                >
+                  恢复默认值
+                </button>
+              </div>
+            </form>
             <div className="row" style={{ marginTop: 12 }}>
               <a className="btn-link" href="/so-scan.html">
                 打开深度分析台 →

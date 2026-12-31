@@ -82,12 +82,12 @@ def test_the_summary_table_adds_up():
     done = sum(int(count) for _, count in rows)
 
     assert total == 47
-    assert done == 37
+    assert done == 39
 
 
 def test_the_header_snapshot_matches_the_table():
     text = README.read_text(encoding="utf-8")
 
-    assert "已实现 37/47" in text
+    assert "已实现 39/47" in text
     for stale in ("已实现 30/46", "16/46"):
         assert stale not in text, f"README 仍含过期数字: {stale}"

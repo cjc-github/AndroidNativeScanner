@@ -644,6 +644,7 @@ const STATUS_ICON_MAP: Record<string, { kind: string; label: string }> = {
   error: { kind: "fail", label: "失败" },
   failed: { kind: "fail", label: "失败" },
   running: { kind: "run", label: "运行中" },
+  queued: { kind: "info", label: "排队中" },
   partial: { kind: "warn", label: "部分完成" },
   cancelled: { kind: "warn", label: "已取消" },
   timeout: { kind: "fail", label: "超时" },
@@ -697,6 +698,7 @@ export function StatusChip({ status }: { status?: string }) {
     timeout: ["超时", "fail"],
     cached: ["缓存", "info"],
     running: ["运行中", "info"],
+    queued: ["排队中", "info"],
     pending: ["等待", "info"],
   };
   const [label, tone] = map[status || ""] || [status || "未知", "info"];

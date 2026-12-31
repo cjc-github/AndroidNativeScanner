@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Union
 
 from . import constants as pe
+from .authenticode import parse_authenticode
 from .structures import (
+    PeClrInfo,
     PeDataDirectory,
     PeDebugEntry,
     PeExportFunction,
@@ -26,7 +28,9 @@ from .structures import (
     PeImportFunction,
     PeResource,
     PeSection,
+    PeTlsInfo,
 )
+from .version import find_version_info
 
 _BytesLike = Union[bytes, bytearray, memoryview, mmap.mmap]
 
@@ -317,7 +321,21 @@ def parse_pe_bytes(data: _BytesLike) -> PeFile:
     resources = _parse_resources(image, directory(pe.RESOURCE_DIRECTORY))
     debug_entries, pdb_path = _parse_debug(image, directory(pe.DEBUG_DIRECTORY))
     security = directory(pe.SECURITY_DIRECTORY)
-    clr = directory(pe.CLR_RUNTIME_DIRECTORY)
+    clr_directory = directory(pe.CLR_RUNTIME_DIRECTORY)
+    delay_imports = _parse_delay_imports(
+        image, directory(pe.DELAY_IMPORT_DIRECTORY)
+    )
+    tls = _parse_tls(image, directory(pe.TLS_DIRECTORY))
+    load_config = _parse_load_config(image, directory(pe.LOAD_CONFIG_DIRECTORY))
+    version_info = find_version_info(image, resources)
+    clr_info = _parse_clr(image, clr_directory)
+    authenticode = (
+        parse_authenticode(
+            bytes(image.data), security.rva, security.size
+        )
+        if security and security.size
+        else None
+    )
 
     return PeFile(
         header=header,
@@ -331,7 +349,318 @@ def parse_pe_bytes(data: _BytesLike) -> PeFile:
         has_signature=bool(security and security.size > 0),
         security_directory_offset=security.rva if security else 0,
         security_directory_size=security.size if security else 0,
-        has_dotnet=bool(clr and (clr.rva or clr.size)),
+        has_dotnet=bool(clr_directory and (clr_directory.rva or clr_directory.size)),
+        delay_imports=delay_imports,
+        tls=tls,
+        load_config=load_config,
+        version_info=version_info,
+        clr=clr_info,
+        authenticode=authenticode,
+    )
+
+
+def _parse_delay_imports(
+    image: _Image, directory: PeDataDirectory | None
+) -> tuple[PeImportDll, ...]:
+    if directory is None or not directory.rva:
+        return ()
+    offset = image.rva_to_offset(directory.rva)
+    if offset is None:
+        return ()
+    is64 = image.header.is_pe64
+    thunk_size = 8 if is64 else 4
+    ordinal_flag = 1 << (63 if is64 else 31)
+    base = image.header.image_base
+    results: list[PeImportDll] = []
+    for index in range(_MAX_IMPORT_DESCRIPTORS):
+        desc = offset + index * 32
+        if desc + 32 > len(image.data):
+            break
+        (
+            attributes,
+            name_rva,
+            _hmod,
+            iat_rva,
+            int_rva,
+            _bound,
+            _unload,
+            _stamp,
+        ) = _unpack("<IIIIIIII", image.data, desc)
+        if not any((attributes, name_rva, iat_rva, int_rva)):
+            break
+        if not attributes & 1:
+            def _to_rva(value: int) -> int:
+                return value - base if value >= base else value
+
+            name_rva = _to_rva(name_rva)
+            iat_rva = _to_rva(iat_rva)
+            int_rva = _to_rva(int_rva or iat_rva)
+        dll = image.rva_cstring(name_rva) or f"delay_{index}"
+        thunk_rva = int_rva or iat_rva
+        thunk_offset = image.rva_to_offset(thunk_rva) if thunk_rva else None
+        functions: list[PeImportFunction] = []
+        if thunk_offset is not None:
+            for entry_index in range(_MAX_THUNK_ENTRIES):
+                entry_offset = thunk_offset + entry_index * thunk_size
+                if entry_offset + thunk_size > len(image.data):
+                    break
+                value = (
+                    _u64(image.data, entry_offset)
+                    if is64
+                    else _u32(image.data, entry_offset)
+                )
+                if value == 0:
+                    break
+                entry_rva = thunk_rva + entry_index * thunk_size
+                slot_rva = (
+                    iat_rva + entry_index * thunk_size if iat_rva else None
+                )
+                if value & ordinal_flag:
+                    functions.append(
+                        PeImportFunction(
+                            name=None,
+                            ordinal=value & 0xFFFF,
+                            hint=None,
+                            thunk_rva=entry_rva,
+                            iat_rva=slot_rva,
+                        )
+                    )
+                    continue
+                hint_offset = image.rva_to_offset(value & (ordinal_flag - 1))
+                if hint_offset is None or hint_offset + 2 > len(image.data):
+                    continue
+                (hint,) = _unpack("<H", image.data, hint_offset)
+                functions.append(
+                    PeImportFunction(
+                        name=image.cstring(hint_offset + 2),
+                        ordinal=None,
+                        hint=hint,
+                        thunk_rva=entry_rva,
+                        iat_rva=slot_rva,
+                    )
+                )
+        results.append(PeImportDll(dll=dll, functions=tuple(functions)))
+    return tuple(results)
+
+
+def _parse_tls(
+    image: _Image, directory: PeDataDirectory | None
+) -> PeTlsInfo | None:
+    if directory is None or not directory.rva:
+        return None
+    offset = image.rva_to_offset(directory.rva)
+    if offset is None:
+        return None
+    is64 = image.header.is_pe64
+    try:
+        if is64:
+            (
+                start,
+                end,
+                index,
+                callbacks,
+                zero_fill,
+                characteristics,
+            ) = _unpack("<QQQQII", image.data, offset)
+        else:
+            (
+                start,
+                end,
+                index,
+                callbacks,
+                zero_fill,
+                characteristics,
+            ) = _unpack("<IIIIII", image.data, offset)
+    except PeFormatError:
+        return None
+    base = image.header.image_base
+    callback_values: list[int] = []
+    callback_rvas: list[int] = []
+    if callbacks:
+        callback_rva = callbacks - base if callbacks >= base else callbacks
+        cb_offset = image.rva_to_offset(callback_rva)
+        if cb_offset is not None:
+            size = 8 if is64 else 4
+            for index_no in range(256):
+                pos = cb_offset + index_no * size
+                if pos + size > len(image.data):
+                    break
+                value = _u64(image.data, pos) if is64 else _u32(image.data, pos)
+                if value == 0:
+                    break
+                callback_values.append(value)
+                callback_rvas.append(value - base if value >= base else value)
+    return PeTlsInfo(
+        start_address_raw_data=start,
+        end_address_raw_data=end,
+        address_of_index=index,
+        address_of_callbacks=callbacks,
+        size_of_zero_fill=zero_fill,
+        characteristics=characteristics,
+        callbacks=tuple(callback_values),
+        callback_rvas=tuple(callback_rvas),
+    )
+
+
+def _parse_load_config(
+    image: _Image, directory: PeDataDirectory | None
+) -> dict | None:
+    if directory is None or not directory.rva:
+        return None
+    offset = image.rva_to_offset(directory.rva)
+    if offset is None or offset + 4 > len(image.data):
+        return None
+    try:
+        declared = _u32(image.data, offset)
+    except PeFormatError:
+        return None
+    limit = min(
+        declared if declared >= 4 else (directory.size or 4),
+        directory.size or declared or 0 or len(image.data) - offset,
+        len(image.data) - offset,
+    )
+    if limit < 4:
+        return None
+
+    def read_u16(rel: int) -> int | None:
+        if rel < 0 or rel + 2 > limit:
+            return None
+        return _u16(image.data, offset + rel)
+
+    def read_u32(rel: int) -> int | None:
+        if rel < 0 or rel + 4 > limit:
+            return None
+        return _u32(image.data, offset + rel)
+
+    def read_u64(rel: int) -> int | None:
+        if rel < 0 or rel + 8 > limit:
+            return None
+        return _u64(image.data, offset + rel)
+
+    result: dict = {"size": declared}
+    timestamp = read_u32(4)
+    if timestamp is not None:
+        result["timestamp"] = timestamp
+    major = read_u16(8)
+    minor = read_u16(10)
+    if major is not None:
+        result["major_version"] = major
+    if minor is not None:
+        result["minor_version"] = minor
+
+    if image.header.is_pe64:
+        offsets = {
+            "security_cookie": (88, read_u64),
+            "seh_handler_table": (96, read_u64),
+            "seh_handler_count": (104, read_u64),
+            "guard_cf_check_function_pointer": (112, read_u64),
+            "guard_cf_dispatch_function_pointer": (120, read_u64),
+            "guard_cf_function_table": (128, read_u64),
+            "guard_cf_function_count": (136, read_u64),
+            "guard_flags": (144, read_u32),
+        }
+    else:
+        offsets = {
+            "security_cookie": (60, read_u32),
+            "seh_handler_table": (64, read_u32),
+            "seh_handler_count": (68, read_u32),
+            "guard_cf_check_function_pointer": (72, read_u32),
+            "guard_cf_dispatch_function_pointer": (76, read_u32),
+            "guard_cf_function_table": (80, read_u32),
+            "guard_cf_function_count": (84, read_u32),
+            "guard_flags": (88, read_u32),
+        }
+    for name, (rel, reader) in offsets.items():
+        value = reader(rel)
+        if value is not None:
+            result[name] = value
+    guard_flags = result.get("guard_flags")
+    result["guard_flags_names"] = (
+        list(pe.decode_flags(guard_flags, pe.LOAD_CONFIG_GUARD_FLAGS))
+        if isinstance(guard_flags, int)
+        else []
+    )
+    return result
+
+
+def _parse_clr(
+    image: _Image, directory: PeDataDirectory | None
+) -> PeClrInfo | None:
+    if directory is None or not directory.rva:
+        return None
+    offset = image.rva_to_offset(directory.rva)
+    if offset is None or offset + 24 > len(image.data):
+        return None
+    try:
+        (
+            header_size,
+            major,
+            minor,
+            metadata_rva,
+            metadata_size,
+            flags,
+            entry_token,
+        ) = _unpack("<IHHIIII", image.data, offset)
+    except PeFormatError:
+        return None
+    metadata_version: str | None = None
+    streams: list[str] = []
+    if metadata_rva:
+        meta_offset = image.rva_to_offset(metadata_rva)
+        if meta_offset is not None and meta_offset + 16 <= len(image.data):
+            try:
+                signature, _major, _minor, _reserved = _unpack(
+                    "<IHHI", image.data, meta_offset
+                )
+            except PeFormatError:
+                signature = 0
+            if signature == 0x424A5342:
+                try:
+                    version_length = _u32(image.data, meta_offset + 12)
+                except PeFormatError:
+                    version_length = 0
+                cursor = meta_offset + 16
+                if 0 < version_length <= 512 and cursor + version_length <= len(image.data):
+                    raw_version = bytes(
+                        image.data[cursor : cursor + version_length]
+                    )
+                    metadata_version = raw_version.split(b"\x00", 1)[0].decode(
+                        "utf-8", errors="replace"
+                    )
+                    cursor += version_length
+                if cursor + 4 <= len(image.data):
+                    _flags, stream_count = _unpack("<HH", image.data, cursor)
+                    cursor += 4
+                    for _index in range(min(stream_count, 32)):
+                        if cursor + 8 > len(image.data):
+                            break
+                        _stream_offset, _stream_size = _unpack(
+                            "<II", image.data, cursor
+                        )
+                        cursor += 8
+                        name_bytes = bytearray()
+                        while cursor < len(image.data) and len(name_bytes) < 64:
+                            byte = image.data[cursor]
+                            cursor += 1
+                            if byte == 0:
+                                break
+                            name_bytes.append(byte)
+                        streams.append(
+                            name_bytes.decode("utf-8", errors="replace")
+                        )
+                        remainder = (cursor - meta_offset) % 4
+                        if remainder:
+                            cursor += 4 - remainder
+    return PeClrInfo(
+        header_size=header_size,
+        major_runtime_version=major,
+        minor_runtime_version=minor,
+        metadata_rva=metadata_rva,
+        metadata_size=metadata_size,
+        flags=flags,
+        entry_point_token=entry_token,
+        metadata_version=metadata_version,
+        streams=tuple(streams),
     )
 
 
@@ -371,6 +700,11 @@ def _parse_imports(
                 if value == 0:
                     break
                 entry_rva = thunk_rva + entry_index * thunk_size
+                iat_rva = (
+                    first_thunk + entry_index * thunk_size
+                    if first_thunk
+                    else None
+                )
                 if value & ordinal_flag:
                     functions.append(
                         PeImportFunction(
@@ -378,6 +712,7 @@ def _parse_imports(
                             ordinal=value & 0xFFFF,
                             hint=None,
                             thunk_rva=entry_rva,
+                            iat_rva=iat_rva,
                         )
                     )
                     continue
@@ -391,6 +726,7 @@ def _parse_imports(
                         ordinal=None,
                         hint=hint,
                         thunk_rva=entry_rva,
+                        iat_rva=iat_rva,
                     )
                 )
         results.append(PeImportDll(dll=dll_name, functions=tuple(functions)))

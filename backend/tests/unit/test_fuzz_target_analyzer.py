@@ -283,3 +283,42 @@ def test_format_text_is_none_for_a_failed_result():
     result.status = AnalysisStatus.FAILED
 
     assert AutomationFuzzTargetAnalyzer().format_text(result) is None
+
+def test_pe_symbols_work_without_type_signatures():
+    from soinsight.core.analyzer import AnalysisContext
+    from soinsight.core.models import AnalysisResult, AnalysisStatus, AnalysisTarget
+    from soinsight.infrastructure.config import RuntimeConfig
+
+    target = AnalysisTarget(
+        path=Path("sample.dll"),
+        real_path=Path("sample.dll"),
+        name="sample.dll",
+        size=0,
+        sha256="test",
+        file_type="pe",
+    )
+    context = AnalysisContext("run", target, RuntimeConfig(extra={}))
+    context.add_result(
+        AnalysisResult(
+            analyzer_id="basic.symbols",
+            analyzer_version="1.0.0",
+            status=AnalysisStatus.SUCCESS,
+            data={
+                "format": "pe",
+                "functions": [
+                    _function("ParsePacket"),
+                    _function("ExportedAlpha"),
+                ],
+            },
+        )
+    )
+
+    result = AutomationFuzzTargetAnalyzer().analyze(target, context)
+
+    assert result.status == AnalysisStatus.SUCCESS
+    assert result.data["target_count"] == 2
+    assert result.data["targets"][0]["name"] == "ParsePacket"
+    assert set(AutomationFuzzTargetAnalyzer.metadata.supported_formats) == {
+        "elf",
+        "pe",
+    }

@@ -30,6 +30,8 @@ from ..core.models import (
 from ..infrastructure.dynamic.collector import (
     build_driver_plan,
     dlopen_harness_source,
+    execute_collector,
+    execute_requested,
     resolve_dynamic_gate,
 )
 
@@ -96,26 +98,63 @@ class DynamicTraceAnalyzer(Analyzer):
         if entrypoint:
             harness = dlopen_harness_source(str(target.real_path), entrypoint)
 
-        if gate["state"] == "planned":
+        execution = None
+        if (
+            gate["state"] == "planned"
+            and execute_requested(context.config, options)
+        ):
+            execution = execute_collector(
+                gate.get("sandbox_spec"),
+                spec,
+                target.real_path,
+                timeout_seconds=options["timeout_seconds"],
+                memory_mib=options["memory_mib"],
+                driver=options.get("driver"),
+                driver_argv=options.get("driver_argv"),
+                call_entrypoint=options.get("call_entrypoint", False),
+            )
+            if execution.get("executed"):
+                diagnostics.append(
+                    Diagnostic(
+                        code="DYNAMIC_EXECUTION_COMPLETED",
+                        level=DiagnosticLevel.INFO,
+                        message=(
+                            f"Trace 驱动已在沙箱中执行（exit={execution.get('returncode')}，"
+                            f"事件 {execution.get('event_count', 0)} 条）"
+                        ),
+                        analyzer_id=ANALYZER_ID,
+                    )
+                )
+            else:
+                diagnostics.append(
+                    Diagnostic(
+                        code="DYNAMIC_DRIVER_UNAVAILABLE",
+                        level=DiagnosticLevel.WARNING,
+                        message=str(execution.get("error") or "采集器驱动不可用"),
+                        analyzer_id=ANALYZER_ID,
+                    )
+                )
+        elif gate["state"] == "planned":
             diagnostics.append(
                 Diagnostic(
                     code="DYNAMIC_DRY_RUN",
                     level=DiagnosticLevel.INFO,
                     message=(
-                        "已生成沙箱执行计划，但未启动任何进程：真实采集器尚未接入，"
-                        "共享库还需要外部 harness 才能运行。"
+                        "已生成沙箱执行计划，但未启动任何进程："
+                        "设置 dynamic_execution.execute: true 后才执行真实采集器。"
                     ),
                     analyzer_id=ANALYZER_ID,
                 )
             )
 
+        executed = bool(execution and execution.get("executed"))
         return AnalysisResult(
             analyzer_id=ANALYZER_ID,
             analyzer_version=self.metadata.version,
             status=AnalysisStatus.SUCCESS,
             data={
-                "executed": False,
-                "state": gate["state"],
+                "executed": executed,
+                "state": "executed" if executed else gate["state"],
                 "reason": gate["reason"],
                 "authorized": gate["authorized"],
                 "sandbox": gate["sandbox"],
@@ -123,9 +162,11 @@ class DynamicTraceAnalyzer(Analyzer):
                 "entrypoint": entrypoint,
                 "spec": spec.as_dict(),
                 "harness": harness,
-                # The trace watches the library as a whole, so the events it
-                # would collect are named here even though none were.
-                "events": [],
+                # The trace watches the library as a whole; when executed the
+                # driver returns its observed events here.
+                "events": execution.get("events", []) if execution else [],
+                "event_count": execution.get("event_count", 0) if execution else 0,
+                "execution": execution,
                 "event_kinds": list(spec.instrumentation),
             },
             diagnostics=diagnostics,
@@ -138,7 +179,7 @@ class DynamicTraceAnalyzer(Analyzer):
         data = result.data
         state = data.get("state")
         lines = ["=== 运行时 Trace ==="]
-        if state == "planned":
+        if state in ("planned", "executed"):
             lines.append(f"沙箱: {data.get('sandbox')}")
             plan = data.get("plan") or {}
             lines.append("执行计划（未启动）:")
@@ -149,6 +190,8 @@ class DynamicTraceAnalyzer(Analyzer):
             )
             if data.get("entrypoint"):
                 lines.append(f"入口: {data['entrypoint']}")
+            if state == "executed":
+                lines.append(f"已执行: 事件 {data.get('event_count', 0)} 条")
         else:
             lines.append("状态: 未执行")
             lines.append(f"原因: {data.get('reason')}")
@@ -175,6 +218,9 @@ def _resolve_options(context) -> dict:
     extra = getattr(getattr(context, "config", None), "extra", None) or {}
     declared = extra.get("capability_options", {}).get(ANALYZER_ID, {})
     resolved = dict(_DEFAULT_OPTIONS)
+    resolved.update(
+        {"execute": False, "driver": "", "driver_argv": [], "call_entrypoint": False}
+    )
     for key in ("timeout_seconds", "memory_mib"):
         if key in declared:
             try:
@@ -188,4 +234,14 @@ def _resolve_options(context) -> dict:
     entrypoint = declared.get("entrypoint")
     if isinstance(entrypoint, str) and entrypoint.strip():
         resolved["entrypoint"] = entrypoint.strip()
+    if isinstance(declared.get("execute"), bool):
+        resolved["execute"] = declared["execute"]
+    if isinstance(declared.get("call_entrypoint"), bool):
+        resolved["call_entrypoint"] = declared["call_entrypoint"]
+    driver = declared.get("driver")
+    if isinstance(driver, str) and driver.strip():
+        resolved["driver"] = driver.strip()
+    driver_argv = declared.get("driver_argv")
+    if isinstance(driver_argv, list) and all(isinstance(item, str) for item in driver_argv):
+        resolved["driver_argv"] = list(driver_argv)
     return resolved

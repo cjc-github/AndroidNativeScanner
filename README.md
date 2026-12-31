@@ -20,7 +20,7 @@ Analyzer、Rule、Planner、Scheduler、Renderer、Artifact Store 等属于六�
 
 > 里程碑快照（2026-10-29）：六大模块目录、40 项原始能力、2 项自动化增强能力以及为动态链接、交叉引用、动态加载风险与种子生成新增的 4 项能力（`basic.dynamic`、`basic.xref`、`security.dynamic-loading`、`automation.seed`）的命令外壳已经建立，advanced 八项能力已全部落地；当时 `basic.file`、`basic.elf`、`basic.symbols`、`basic.dwarf`、`basic.types`、`basic.cpp`、`basic.disasm`、`basic.cfg`、`basic.callgraph`、`basic.dataflow`、`basic.dynamic`、`basic.xref`、`advanced.strings`、`advanced.constants`、`advanced.algorithm`、`security.hardening`、`security.dangerous-api`、`security.vulnerability`、`security.risk`、`security.dynamic-loading` Analyzer（外加三条内置安全规则）已实现，其余 Analyzer 当时尚未迁移。
 >
-> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-12-29，已实现 37/47；新增 `basic.pe` 支持 Windows DLL/PE 分析）。**
+> **现在完整、最新的实现/未实现清单见下文「SO 分析能力现状」一节（快照 2026-12-30，已实现 39/47；新增 `basic.pe` 支持 Windows DLL/PE 分析）。**
 
 ## 文档导航
 
@@ -73,7 +73,7 @@ PYTHONPATH=backend/src python3 -m soinsight modules list
 PYTHONPATH=backend/src python3 -m soinsight modules show basic
 PYTHONPATH=backend/src python3 -m soinsight doctor
 
-# 领域命令（47 项能力中 37 项已实现，其余为能力外壳）
+# 领域命令（47 项能力中 39 项已实现，其余为能力外壳）
 PYTHONPATH=backend/src python3 -m soinsight basic elf README.md --format json
 PYTHONPATH=backend/src python3 -m soinsight basic pe C:/Windows/System32/version.dll --format json
 PYTHONPATH=backend/src python3 -m soinsight basic symbols libfoo.so
@@ -156,14 +156,15 @@ cd frontend
 npm install
 npm run build        # 类型检查 + 构建，产物写到 ../backend/src/soinsight/web
 npm run dev          # 开发模式，/api 代理到 http://127.0.0.1:8791
+npm test             # Vitest 前端组件 / 交互单元测试
 ```
 
 - 控制台六个视图：总览（指标卡 / 近 14 天趋势 / 风险分布 / 最近失败 / 项目最近扫描 / 最近任务）、项目管理（搜索 / 排序 / 分页 + 行尾菜单编辑与删除）、任务管理、分析脚本（受 git 管理的预置脚本）、分析结果、设置（界面风格 / 运行环境 / 分析能力）；
-- 分析结果页：按 Analyzer 分 Tab（支持搜索与全部展开 / 折叠）、任务概览可「重新运行」与「导出 Markdown / HTML」、目标路径与 SHA-256 一键复制；
+- 分析结果页：按 Analyzer 分 Tab（支持搜索与全部展开 / 折叠，分组与「文本化结果」展开状态持久化到 localStorage）、任务概览可「重新运行」与「导出 Markdown / HTML」、目标路径与 SHA-256 一键复制；
 - 界面风格：8 套色板（暗黑/明亮指挥中心、清爽/暗黑 SaaS、极简/浅色开发者终端、霓虹薄荷/浅色霓虹薄荷），快捷键 1–8 切换，选择存 localStorage，主控制台与深度分析台共用；
-- 支持拖拽上传、服务器绝对路径、`backend/in/` 目录样本三种目标来源；上传文件写入临时目录，分析后删除；
+- 支持拖拽上传（单文件或多文件批量）、服务器绝对路径、`backend/in/` 目录样本三种目标来源；上传后自动读取魔数提示目标类型（ELF / PE）；上传文件保存在 `.soinsight/uploads/` 以便任务重跑，删除任务/项目时自动清理；
 - 分析能力支持任意多选（依赖自动补齐），也可切到「全量分析」跑全部已实现 Analyzer；
-- 运行中可点「停止分析」终止子进程；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
+- 运行中可点「停止分析」终止子进程，页面轮询 `/api/progress` 显示当前分析器、已完成数、进度条与批量进度；结果可复制/下载 JSON，符号表与发现项可导出 CSV；
 - 结果 JSON 由服务端存到 `backend/reports/`，页面只给路径和下载入口，不内联渲染数 MB 的完整数据；
 - 数据存储：分析脚本（预置）存 `backend/presets/*.json`（受 git 管理、随仓库分发），读取时自动同步进本地 `backend/.soinsight/web.db` 的 `presets` 表（镜像，已 gitignore）；项目 / 任务 / 运行实例存本地 `backend/.soinsight/state.json`（结果载荷另存 `.soinsight/results/`，任务上传的目标文件保存在 `.soinsight/uploads/` 以便重新运行，任务/项目删除后自动清理），不进数据库也不随仓库分发。旧版数据用 `backend/scripts/migrate_storage.py` 一次性迁移；
 - `backend/src/soinsight/web/so-scan.html` 是单独的「深度分析台」：一键全量扫描 + 实时日志 + 结果摘要，入口在「设置 → 运行环境」；
@@ -226,8 +227,8 @@ AndroidNativeScanner/
 ## SO 分析能力现状（实现 / 未实现）
 
 > 快照日期：2026-12-29。以 `PYTHONPATH=backend/src python3 -m soinsight modules list` 与注册代码
-> `analyzers/builtin.py` 逐项核对：六大模块共 **47 项能力**，**37 项已接入真实 Analyzer（✅）**，
-> **10 项只有目录/命令外壳（保持未勾选）**。调用未实现能力返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
+> `analyzers/builtin.py` 逐项核对：六大模块共 **47 项能力**，**39 项已接入真实 Analyzer（✅）**，
+> **8 项只有目录/命令外壳（保持未勾选）**。调用未实现能力返回 `ANALYSIS_PLAN_ERROR`（退出码 3）。
 > 运行时按目标格式（ELF / PE）自动过滤不适用分析器；对 DLL/PE 目标执行完整 scan 时只运行格式兼容的分析器，不再产生 `INVALID_ELF` 级联错误。
 > 逐项细节见 [项目状态与路线图](docs/project-status.md)、[功能实现状态清单](docs/feature-status.md)
 > 与 [未完成分析能力与技术债](docs/pending-capabilities.md)。
@@ -239,8 +240,8 @@ AndroidNativeScanner/
 | 安全分析 `security` | 5 | ✅ 5 |
 | 动态分析 `dynamic` | 5 | ✅ 5 |
 | AI 分析 `ai` | 8 | ✅ 0 |
-| 自动化 `automation` | 7 | ✅ 5 |
-| **合计** | **47** | **✅ 37** |
+| 自动化 `automation` | 7 | ✅ 7 |
+| **合计** | **47** | **✅ 39** |
 
 ### 基础分析 `basic`（14/14）
 
@@ -252,11 +253,11 @@ AndroidNativeScanner/
 - [x] `basic.types` — ELF+DWARF 合并恢复函数签名、全局变量与 class/struct/union/enum 复合类型
 - [x] `basic.cpp` — RTTI/vtable/typeinfo + 构造析构克隆码 + 虚方法/继承（DWARF 基类与 RTTI 互证）
 - [x] `basic.dynamic` — 动态链接事实（`DT_NEEDED`/SONAME/RPATH/RUNPATH、构造析构入口、符号版本、重定位与导入计数）
-- [x] `basic.disasm` — Capstone 指令解码 + 函数边界恢复（符号优先，x86-64/AArch64 序言扫描补齐）
-- [x] `basic.cfg` — leader 切分基本块、边分类与回边环检测，间接目标不猜测
-- [x] `basic.callgraph` — 调用点解析 local/import/indirect，PLT 桩经 `.rela.*` 恢复导入符号名，含 `callers_of`
-- [x] `basic.dataflow` — 函数内 use-def + 跨块到达定义，声明为 `scope: intra-procedural`；另含**参数可控性（污点）**事实（以 ABI 传参寄存器为源，栈/帧指针不算参数），并按**污点函数库**识别 source/sink 调用
-- [x] `basic.xref` — 指令操作数到字符串字面量的交叉引用（x86/x86-64/AArch64/ARM）
+- [x] `basic.disasm` — Capstone 指令解码 + 函数边界恢复（符号优先，x86-64/AArch64 序言扫描补齐；支持 ELF / PE）
+- [x] `basic.cfg` — leader 切分基本块、边分类与回边环检测，间接目标不猜测（支持 ELF / PE）
+- [x] `basic.callgraph` — 调用点解析 local/import/indirect，PLT 桩经 `.rela.*` 恢复导入符号名，PE 经 IAT 槽解析导入调用，含 `callers_of`
+- [x] `basic.dataflow` — 函数内 use-def + 跨块到达定义，声明为 `scope: intra-procedural`；另含**参数可控性（污点）**事实（以 ABI 传参寄存器为源，栈/帧指针不算参数），并按**污点函数库**识别 source/sink 调用（支持 ELF / PE）
+- [x] `basic.xref` — 指令操作数到字符串字面量的交叉引用（x86/x86-64/AArch64/ARM；支持 ELF / PE）
 - [x] `basic.jni` — 静态 `Java_*` 导出 + 动态 `RegisterNatives` 表，strip 后降级为地址
 
 ### 高级分析 `advanced`（8/8）
@@ -281,7 +282,7 @@ AndroidNativeScanner/
 
 ### 动态分析 `dynamic`（5/5）
 
-- [x] `dynamic.trace` — 授权门 → 沙箱探测 → dry-run 计划判定链；默认拒绝执行、不启动进程、不采集事件
+- [x] `dynamic.trace` — 授权门 → 沙箱探测 → dry-run 计划判定链；默认拒绝执行、不启动进程；配置 `dynamic_execution.execute: true` 可在沙箱中执行参考采集驱动并解析 JSONL 事件
 - [x] `dynamic.arguments` — 参数采集：候选入口与采样点 + 沙箱化驱动计划 + `dlopen` harness 源码
 - [x] `dynamic.memory` — 内存观测：映射/堆/栈观测白名单 + 沙箱化驱动计划
 - [x] `dynamic.syscalls` — 系统调用拦截：默认拒绝的 seccomp 过滤策略 + 重点关注 API
@@ -304,22 +305,22 @@ AndroidNativeScanner/
 - [ ] `ai.vulnerability-explanation`
 - [ ] `ai.assembly-explanation`
 
-### 自动化 `automation`（5/7）
+### 自动化 `automation`（7/7）
 
 - [x] `automation.binary-diff` — `diff OLD NEW` 符号级差异，`default_enabled=False`
 - [x] `automation.fuzz-target` — 静态 Fuzz 入口识别 + 参数形状归类，标 `heuristic`
 - [x] `automation.harness` — 模板型 libFuzzer 骨架生成，只产源码不执行
 - [x] `automation.seed` — 由格式/协议/常量事实生成种子语料（定向种子 + 通用种子兜底），可选归档
 - [x] `automation.report` — 汇总本次运行结果为 Text/JSON/Markdown/HTML/SARIF 报告（含规则引擎与分析器两侧的发现项），可选归档
-- [ ] `automation.crash-cluster`
-- [ ] `automation.workflow`
+- [x] `automation.crash-cluster` — 读取配置的崩溃语料目录，按信号 + 栈顶帧聚类（`default_enabled=False`）
+- [x] `automation.workflow` — 评估声明的多阶段 workflow（阶段状态 + `fail_on` 门禁，`default_enabled=False`）
 
 ### 框架层
 
 - [x] 六大模块目录与 `<module>.<capability>` 命名空间
 - [x] 领域 CLI 命令树、`modules list/show`、`scan --module/--module-available`
 - [x] **多目标扫描与目录批量展开**（`scan` 接受多个路径/目录，`--include`/`--exclude` 过滤，逐目标基线与门禁；**Web 控制台同样支持目录批量**）
-- [x] **PE / DLL 分析支持**（`basic.pe` 解析 PE 头、节表、导入导出表、资源与安全标志；`basic.symbols` 接入 PE 导入导出；PE 安全链 `hardening` / `dangerous-api` / `dynamic-loading` / `vulnerability` / `risk` 可完整执行；按目标格式自动路由兼容分析器）
+- [x] **PE / DLL 分析支持**（`basic.pe` 解析 PE 头、节表、导入导出表、资源、延迟导入、TLS、Load Config、版本资源、CLR 元数据与 Authenticode 证书；`basic.symbols` 接入 PE 导入导出；`basic.disasm`/`cfg`/`callgraph`/`dataflow`/`xref` 支持 PE；PE 安全链 `hardening` / `dangerous-api` / `dynamic-loading` / `vulnerability` / `risk` 可完整执行；按目标格式自动路由兼容分析器）
 - [x] YAML 配置体系（Schema、`config create/list/show/validate/use/set/unset`）
 - [x] Analyzer/Rule/Profile/Renderer SDK 与依赖 DAG + stage 并发 Scheduler
 - [x] 运行时控制：超时看门狗、SIGINT 取消令牌、进度观察者
@@ -394,16 +395,16 @@ PYTHONPATH=backend/src python3 -m soinsight scan libfoo.so --module-available ba
 > 代码指纹覆盖包内所有 `.py`，因此正常改代码会自动失效；但同一进程内指纹只算一次，
 > 手工连续验证时容易读到旧条目。用 `soinsight cache prune` 清理旧版本条目。
 
-### 能力清单核实结论（2026-11-09 逐项核实；2026-12-29 复核计数 37/47）
+### 能力清单核实结论（2026-11-09 逐项核实；2026-12-30 复核计数 39/47）
 
 清单不是按代码写的，而是逐项在**真实样本**（`backend/in/libtest_demo.so`，随仓库提供）上跑出来的。需要更多跨架构样本时，运行 `python3 backend/scripts/fetch_samples.py`（Windows 用 `py -3 backend/scripts/fetch_samples.py`）下载并校验，或自行放一个真实 `.so` 到 `backend/in/`。详见 [快速使用 · 获取验证样本](docs/quickstart.md)：
 
 | 核实项 | 方式 | 结论 |
 |---|---|---|
-| 实现计数 | 重算注册表与能力目录 | 37/47，AI 族 8 项 + `automation.crash-cluster`/`workflow` 仅有外壳 |
+| 实现计数 | 重算注册表与能力目录 | 39/47，AI 族 8 项仅有外壳 |
 | 控制流平坦化 | 真实 CFG 构建 + 真实库回归 | 真实未混淆库 124 个函数**零误报** |
 | 参数可控性 | 与调用图做地址交叉验证 | 危险 API 的调用点地址在调用图与污点事实中一致 |
-| 动态族安全性 | 替换 `subprocess` 为探针 | 授权后仍**零次**子进程调用，`executed` 全为 false |
+| 动态族安全性 | 替换 `subprocess` 为探针 | 默认配置（未启用 `dynamic_execution.execute`）授权后仍**零次**子进程调用，`executed` 全为 false；显式启用 execute 才运行参考驱动 |
 | 多目标扫描 | 真实目录与多文件 | 目标数正确、逐目标成文、失败聚合 |
 | 报告 | CLI | 汇总先运行的全部分析器，5 种格式齐备 |
 | 种子 | CLI | 按事实分类、内容哈希去重 |

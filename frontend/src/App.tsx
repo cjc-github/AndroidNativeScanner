@@ -182,7 +182,6 @@ function Layout() {
   ] as const;
 
   const go = (view: string) => {
-    if (view === "results" && !s.response) return;
     s.setView(view as typeof s.view);
   };
 
@@ -211,27 +210,13 @@ function Layout() {
                 data-view={item.key}
                 type="button"
                 aria-current={navView === item.key ? "page" : undefined}
-                disabled={item.key === "results" && !s.response}
+                title={item.key === "results" ? "查看全部分析结果" : undefined}
                 onClick={() => go(item.key)}
               >
                 <span className="nav-ico" aria-hidden="true">
                   <NavIcon name={item.key} />
                 </span>
                 <span className="nav-text">{item.label}</span>
-                {item.key === "history" && s.tasks.length > 0 && (
-                  <span
-                    className="nav-badge"
-                    title={"共 " + s.tasks.length + " 个任务"}
-                    aria-label={"共 " + s.tasks.length + " 个任务"}
-                  >
-                    {s.tasks.length}
-                  </span>
-                )}
-                {item.key === "results" && s.response && (
-                  <span className="nav-badge" title="当前正在查看的分析结果" aria-label="当前有分析结果">
-                    1
-                  </span>
-                )}
               </button>
             ))}
           <div className="nav-sep" />

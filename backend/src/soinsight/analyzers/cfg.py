@@ -12,7 +12,7 @@ from ..core.models import (
 )
 from ..infrastructure import disasm as disasm_layer
 from ..infrastructure.cfg import build_cfg, is_indirect_jump
-from ..infrastructure.elf import ElfFormatError, parse_elf
+from ._image import parse_target_image
 
 ANALYZER_ID = "basic.cfg"
 
@@ -33,24 +33,24 @@ class BasicCfgAnalyzer(Analyzer):
         version="1.0.0",
         description="Recover basic blocks, control-flow edges and loops.",
         requires=(),
-        supported_formats=("elf",),
+        supported_formats=("elf", "pe"),
     )
 
     def analyze(self, target: AnalysisTarget, context) -> AnalysisResult:
         options = _resolve_options(context)
         diagnostics: list[Diagnostic] = []
-        try:
-            elf = parse_elf(target.real_path)
-        except ElfFormatError as exc:
+        _fmt, elf, error = parse_target_image(target, context)
+        if error is not None:
+            code, message = error
             return AnalysisResult(
                 analyzer_id=ANALYZER_ID,
                 analyzer_version=self.metadata.version,
                 status=AnalysisStatus.FAILED,
                 diagnostics=[
                     Diagnostic(
-                        code="INVALID_ELF",
+                        code=code,
                         level=DiagnosticLevel.ERROR,
-                        message=str(exc),
+                        message=message,
                         analyzer_id=ANALYZER_ID,
                     )
                 ],

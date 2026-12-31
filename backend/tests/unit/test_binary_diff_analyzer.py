@@ -133,3 +133,24 @@ def test_format_text_is_none_for_a_failed_result(tmp_path):
     result.status = AnalysisStatus.FAILED
 
     assert AutomationBinaryDiffAnalyzer().format_text(result) is None
+
+def test_diff_supports_pe_images(tmp_path):
+    from tests.unit.pe_builder import build_pe64
+
+    old_blob = bytearray(build_pe64())
+    new_blob = bytearray(build_pe64())
+    # Rename one export in the new image: same length keeps all RVA offsets valid.
+    old_blob = bytes(old_blob).replace(b"ExportedAlpha", b"ExportedAlpha")
+    new_blob = bytes(new_blob).replace(b"ExportedAlpha", b"ExportedOmega")
+    old = tmp_path / "old.dll"
+    new = tmp_path / "new.dll"
+    old.write_bytes(old_blob)
+    new.write_bytes(new_blob)
+
+    result = _analyze(_write_config(tmp_path, old, new))
+
+    assert result.status == AnalysisStatus.SUCCESS
+    assert result.data["added_count"] == 1
+    assert result.data["removed_count"] == 1
+    names = {item["name"] for item in result.data["changes"]}
+    assert names == {"ExportedOmega", "ExportedAlpha"}

@@ -2,9 +2,9 @@
 
 **快照日期：2026-12-29**（与 `feature-status.md`、`project-status.md` 同口径核实）
 
-本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 37/47 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
+本文档对六大模块中**只有外壳或尚未落地**的能力做逐项分析：每项记录"现状 / 需要什么 / 建议的事实形态 / 依赖"，并在文末给出实现顺序建议。已实现的 39/47 项能力见 `feature-status.md` §一，能力定义见 `module-system.md`，阶段路线见 `project-status.md`。
 
-统计（格式：外壳数/总数）：`basic` 0/14、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 2/7 —— 共 **10/47** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
+统计（格式：外壳数/总数）：`basic` 0/14、`advanced` 0/8、`security` 0/5、`dynamic` 0/5、`ai` 8/8、`automation` 0/7 —— 共 **8/47** 项外壳能力（`dynamic.*` 已按计划版落地，默认拒绝执行，见 §4；`automation.fuzz-target`/`harness`/`binary-diff`/`seed`/`report` 已落地，见 §6）。调用它们返回 `ANALYSIS_PLAN_ERROR`（退出码 3），这是当前框架阶段的预期行为。
 
 ---
 
@@ -60,11 +60,11 @@
 
 | 能力 | 现状 | 还缺什么 |
 |---|---|---|
-| `dynamic.trace` | 已接入：授权门 + 沙箱探测 + dry-run 计划 | 采集器（ptrace/frida 或 eBPF）、事件流进统一结果模型 |
-| `dynamic.arguments` | 已接入：候选入口与采样点（来自 `basic.symbols`）+ 驱动计划 + `dlopen` harness 模板 | 真实参数采集器与事件流 |
-| `dynamic.memory` | 已接入：观测白名单（依赖库/搜索路径 + 映射/堆/栈）+ 驱动计划 | `/proc/<pid>/maps` 的实际读取与差异对比 |
-| `dynamic.syscalls` | 已接入：默认拒绝的 seccomp 过滤策略 + 重点关注 API + 驱动计划 | 真实的 seccomp/ptrace 拦截与事件流 |
-| `dynamic.coverage` | 已接入：与 `basic.cfg` 基本块对齐的覆盖点索引 + 驱动计划 | 真实的块级覆盖率采集与合并 |
+| `dynamic.trace` | 已接入：授权门 + 沙箱探测 + dry-run 计划；`dynamic_execution.execute: true` 可运行参考 Python 驱动（加载/入口/映射事件） | 生产级 ptrace/frida/eBPF 采集器与完整调用事件流 |
+| `dynamic.arguments` | 已接入：候选入口与采样点 + 驱动计划 + harness 模板；可执行参考驱动（可选无参调用） | 按恢复签名注入参数的真实采集器与事件流 |
+| `dynamic.memory` | 已接入：观测白名单 + 驱动计划；参考驱动可读取 `/proc/self/maps` 并输出映射差异事件 | 长期进程/子进程的完整 maps 快照与堆栈观测 |
+| `dynamic.syscalls` | 已接入：默认拒绝的 seccomp 过滤策略 + 重点关注 API + 驱动计划 | 真实 seccomp/ptrace 拦截与事件流（需外部驱动实现） |
+| `dynamic.coverage` | 已接入：与 `basic.cfg` 基本块对齐的覆盖点索引 + 驱动计划 | 真实块级覆盖率采集与合并（需插桩驱动） |
 
 - **依赖**：采集器需要一个能加载 `.so` 的驱动进程，静态分析给不出来；
   `automation.harness` 与本节的 harness 需求是同一件事。
@@ -98,9 +98,9 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 | `automation.fuzz-target` | ✅ 静态版已落地：导出/JNI 入口排序、参数按形状归类（含缓冲区+长度对判定）、启发式评分并标 `heuristic`；不做数据流分析，也不执行目标 | `basic.symbols`、`basic.types` |
 | `automation.harness` | ✅ 模板版已落地：从 `automation.fuzz-target` 的候选生成 libFuzzer 风格 C 骨架（缓冲区→data、长度→size、其余填零）；无法满足的参数以警告列出，不猜测；只产源码不执行 | `automation.fuzz-target` |
 | `automation.seed` | ✅ 已落地：按 `advanced.file-format`/`advanced.protocol`/`advanced.constants` 事实生成定向种子，缺失时用通用种子兜底，可选归档 | 真实语料反馈闭环 |
-| `automation.crash-cluster` | 输入是崩溃语料（来自 fuzz），按栈帧/信号/根因线索聚类；fuzz 底座前无输入源 | `automation.fuzz-target` 链路 |
+| `automation.crash-cluster` | ✅ 已实现：读取 `corpus_dir` 配置的崩溃报告目录，按信号 + 栈顶帧确定性聚类 | 与真实 fuzz 产出的自动语料管道联动 |
 | `automation.report` | ✅ 已落地：按分析器分节汇总本次运行结果（含规则引擎与分析器两侧的发现项），输出 Text/JSON/Markdown/HTML/SARIF 五格式，可选归档 | 无核心缺口 |
-| `automation.workflow` | CI Gate 与基线抑制已在 `scan` 以 `--fail-on`/`--baseline` 落地；多目标扫描与目录展开也已实现（`scan` 多路径 + `--include`/`--exclude`），缺的是阶段编排与流水线定义 | 阶段编排引擎 |
+| `automation.workflow` | ✅ 已实现声明式 stages 评估与 `fail_on` 门禁；CI Gate/基线/多目标已在 `scan` 落地 | 嵌套子扫描调度与并行阶段执行 |
 
 ---
 
@@ -118,7 +118,7 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
 | D8 | 多目标 Request 与 Diff 引擎 | ✅ 已落地：`BatchRequest`/`BatchResponse` 与 `AnalysisService.execute_batch()` 支持多目标逐个执行并聚合退出码；`automation.binary-diff` 仍是双目标命令形态 | 统一 Diff 本体（支撑批量对比） |
 | D9 | 动态执行底座 | ✅ 授权门（默认拒绝 + 白名单）、沙箱探测（bwrap/firejail/docker/unshare）、计划/执行分离与双重 opt-in 已落地；采集器计划与 `dlopen` harness 模板已生成 | 真实采集器与事件流 |
 | D10 | AI Provider 抽象 | 无 | 本地优先策略、隐私防护、证据引用、模型版本与成本治理 |
-| D11 | Automation 编排引擎 | 部分落地：CI Gate（`--fail-on`）、基线抑制（`--baseline`/`--update-baseline`）、多目标与目录批量（`scan` 多路径 + `--include`/`--exclude`）、`automation.report`/`seed` 已实现 | `automation.workflow` 阶段编排与流水线定义、`automation.crash-cluster` |
+| D11 | Automation 编排引擎 | CI Gate、基线、多目标/目录批量、report/seed、`automation.crash-cluster` 与声明式 `automation.workflow` 已实现 | 嵌套子扫描调度与并行阶段执行 |
 
 ---
 
@@ -137,7 +137,7 @@ AI 族共同前置是 **Provider 抽象（本地优先策略）、隐私防护�
                        dynamic.* 余下四项（Phase 5）
 6. AI Provider D10  —— 先 ai.vulnerability-explanation（Finding 已就绪），
                        其余随证据丰富度推进（Phase 6）
-7. automation       —— report/seed/CI Gate/批处理已就绪；剩 crash-cluster 与 workflow 编排（Phase 7 余项）
+7. automation       —— report/seed/CI Gate/批处理/crash-cluster/声明式 workflow 已就绪
 ```
 
 截至 2026-12-22 已补齐：`automation.report`（零前置）、`automation.seed`（消费已有 advanced 事实）、

@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from soinsight.analyzers import register_builtin_analyzers
-from soinsight.analyzers.file_format import AdvancedFileFormatAnalyzer
 from soinsight.analyzers.pe import BasicPeAnalyzer
 from soinsight.application.target_resolver import TargetResolver
 from soinsight.core.analyzer import AnalysisContext, AnalyzerRegistry

@@ -35,6 +35,8 @@ from .types import BasicTypesAnalyzer
 from .xref import BasicXrefAnalyzer
 from .automation_report import AutomationReportAnalyzer
 from .automation_seed import AutomationSeedAnalyzer
+from .crash_cluster import AutomationCrashClusterAnalyzer
+from .workflow import AutomationWorkflowAnalyzer
 from .dynamic_arguments import DynamicArgumentsAnalyzer
 from .dynamic_coverage import DynamicCoverageAnalyzer
 from .dynamic_memory import DynamicMemoryAnalyzer
@@ -75,6 +77,8 @@ def register_builtin_analyzers(registry: AnalyzerRegistry) -> None:
     registry.register(SecurityVulnerabilityAnalyzer())
     registry.register(AutomationSeedAnalyzer())
     registry.register(AutomationReportAnalyzer())
+    registry.register(AutomationCrashClusterAnalyzer())
+    registry.register(AutomationWorkflowAnalyzer())
     registry.register(DynamicArgumentsAnalyzer())
     registry.register(DynamicMemoryAnalyzer())
     registry.register(DynamicSyscallAnalyzer())

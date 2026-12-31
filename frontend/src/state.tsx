@@ -11,8 +11,10 @@ import {
 import { apiFetch, readJson } from "./shared/api";
 import { parseRoute, routePath, viewPath } from "./shared/routes";
 import { CAP_META, CAP_META_ORDER, groupOf, type CapMeta } from "./shared/meta";
+import { detectBinaryKind } from "./shared/fileType";
 import type {
   AnalyzeResponse,
+  AppSettings,
   CatalogMeta,
   CatalogModule,
   Health,
@@ -21,6 +23,7 @@ import type {
   Project,
   Run,
   Sample,
+  StorageStats,
   Task,
   Toast,
   ToastKind,
@@ -30,210 +33,27 @@ import type {
 import type { CapPreset } from "./components/CapabilityTree";
 import { isStyleName } from "./shared/styles";
 
-export interface EditTarget {
-  kind: "project" | "task";
-  id: number;
-  name: string;
-  description?: string;
-  version?: string;
-}
+import type {
+  ConfirmState,
+  ConsoleStore,
+  EditTarget,
+  EmptyState,
+  LatestState,
+  PresetModalState,
+  ProgressInfo,
+  SubPage,
+} from "./stateTypes";
 
-export interface PresetModalState {
-  mode: "new" | "edit" | "task";
-  preset?: Preset;
-  task?: Task;
-}
-
-export interface ConfirmState {
-  title: string;
-  message: string;
-  okText: string;
-  action: () => void;
-}
-
-export interface SubPage {
-  taskId: number;
-  task?: Task;
-  runs: Run[];
-  loading: boolean;
-}
-
-export interface ProgressInfo {
-  targetName: string;
-  targetSize: number | null;
-  stage: string;
-}
-
-export interface EmptyState {
-  kind: "idle" | "running" | "error" | "notice";
-  message?: string;
-}
-
-interface LatestState {
-  health: Health | null;
-  view: ViewName;
-  currentProjectId: number | null;
-  projects: Project[];
-  tasks: Task[];
-  presets: Preset[];
-  capPresets: CapPreset[];
-  target: Target | null;
-  mode: string;
-  capabilities: string[];
-  include: string;
-  exclude: string;
-  pathValue: string;
-  targetName: string;
-  taskDescription: string;
-  running: boolean;
-  cancelling: boolean;
-  timeout: number;
-  response: AnalyzeResponse | null;
-  selectedPresetId: string;
-  taskRunBusy: boolean;
-  currentRun: Run | null;
-}
-
-interface ConsoleStore {
-  health: Health | null;
-  healthChecked: boolean;
-  healthChecking: boolean;
-  samples: Sample[];
-  presets: Preset[];
-  projects: Project[];
-  projectsLoaded: boolean;
-  tasks: Task[];
-  tasksLoaded: boolean;
-  presetsLoaded: boolean;
-  overview: Overview | null;
-  catalogModules: CatalogModule[];
-  catalogMeta: Record<string, CatalogMeta>;
-  capPresets: CapPreset[];
-  view: ViewName;
-  currentProjectId: number | null;
-  projectQuery: string;
-  projectPage: number;
-  taskPage: number;
-  historyPage: number;
-  taskRunPage: number;
-  subPage: SubPage | null;
-  target: Target | null;
-  mode: string;
-  capabilities: string[];
-  include: string;
-  exclude: string;
-  pathValue: string;
-  targetName: string;
-  taskDescription: string;
-  wizardOpen: boolean;
-  wizardStep: number;
-  projectModalOpen: boolean;
-  editTarget: EditTarget | null;
-  confirm: ConfirmState | null;
-  presetModal: PresetModalState | null;
-  toasts: Toast[];
-  running: boolean;
-  cancelling: boolean;
-  elapsed: number;
-  progress: ProgressInfo | null;
-  response: AnalyzeResponse | null;
-  currentRun: Run | null;
-  activeTab: string;
-  summaryProjectName: string;
-  summaryTaskName: string;
-  emptyState: EmptyState | null;
-  selectedPresetId: string;
-  taskRunBusy: boolean;
-  styleName: string;
-  ovProjectsRange: string;
-  ovRecentRange: string;
-  ovProjectsPage: number;
-  ovRecentPage: number;
-
-  setView: (name: ViewName) => void;
-  checkHealth: (silent?: boolean) => Promise<void>;
-  loadProjects: () => Promise<void>;
-  loadTasks: () => Promise<void>;
-  loadOverview: () => Promise<void>;
-  loadPresets: () => Promise<void>;
-  loadSamples: () => Promise<void>;
-  setProjectQuery: (q: string) => void;
-  setProjectPage: (p: number) => void;
-  setTaskPage: (p: number) => void;
-  setHistoryPage: (p: number) => void;
-  setTaskRunPage: (p: number) => void;
-  setOvProjectsRange: (v: string) => void;
-  setOvRecentRange: (v: string) => void;
-  setOvProjectsPage: (p: number) => void;
-  setOvRecentPage: (p: number) => void;
-
-  openProjectDetail: (id: number) => void;
-  openTaskDetail: (id: number) => void;
-  backToProjects: () => void;
-  backToProject: () => void;
-  viewTaskRun: (runId: number) => Promise<void>;
-
-  openProjectModal: () => void;
-  closeProjectModal: () => void;
-  createProject: (name: string, description: string, version: string) => Promise<void>;
-  openEditModal: (kind: "project" | "task", obj: Project | Task) => void;
-  closeEditModal: () => void;
-  saveEdit: (name: string, description: string, version?: string) => Promise<void>;
-  requestDeleteProject: (project: Project) => void;
-  requestDeleteTask: (task: Task) => void;
-
-  openTaskModal: () => void;
-  closeTaskModal: () => void;
-  setWizardStep: (step: number) => void;
-  setTaskDescription: (v: string) => void;
-  setTargetName: (v: string) => void;
-  setPathValue: (v: string) => void;
-  setInclude: (v: string) => void;
-  setExclude: (v: string) => void;
-  setUploadTarget: (file: File) => void;
-  useSelectedSample: (index: number) => void;
-  useTypedPath: () => void;
-  clearTarget: () => void;
-
-  toggleCapability: (id: string) => void;
-  toggleScan: () => void;
-  toggleGroup: (key: string) => void;
-  selectAllCapabilities: () => void;
-  clearCapabilities: () => void;
-  setSelectedPresetId: (id: string) => void;
-  applySelectedPreset: () => void;
-  saveCurrentPreset: (name: string) => Promise<void>;
-  deleteSelectedPreset: () => void;
-
-  openPresetModal: (preset: Preset | null) => void;
-  openTaskCapsEditor: (task: Task) => void;
-  closePresetModal: () => void;
-  savePreset: (params: {
-    editingId: string | null;
-    name: string;
-    mode: string;
-    capabilities: string[];
-  }) => Promise<void>;
-  saveTaskCaps: (taskId: number, mode: string, capabilities: string[]) => Promise<void>;
-  requestDeletePreset: (preset: Preset) => void;
-
-  runAnalysis: () => Promise<void>;
-  cancelRun: () => Promise<void>;
-  runTaskNow: (task: Task) => Promise<void>;
-  runTaskById: (taskId: number) => Promise<void>;
-  requestDeleteRun: (run: Run) => void;
-  setActiveTab: (tab: string) => void;
-
-  openConfirm: (title: string, message: string, action: () => void, okText?: string) => void;
-  closeConfirm: () => void;
-  confirmOk: () => void;
-
-  showError: (message: string) => void;
-  showNotice: (message: string) => void;
-  showSuccess: (message: string) => void;
-
-  setStyleName: (style: string) => void;
-}
+export type {
+  ConfirmState,
+  ConsoleStore,
+  EditTarget,
+  EmptyState,
+  LatestState,
+  PresetModalState,
+  ProgressInfo,
+  SubPage,
+} from "./stateTypes";
 
 const ConsoleContext = createContext<ConsoleStore | null>(null);
 
@@ -247,6 +67,16 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [healthChecked, setHealthChecked] = useState(false);
   const [healthChecking, setHealthChecking] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>({
+    analysis_timeout_seconds: 180,
+    max_upload_mb: 128,
+    max_reports_kept: 20,
+    max_concurrent_analyses: 2,
+    max_results_kept: 200,
+    result_retention_days: 0,
+    max_tasks_kept: 0,
+  });
+  const [storageStats, setStorageStats] = useState<StorageStats | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
   const [presets, setPresets] = useState<Preset[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -269,6 +99,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [subPage, setSubPage] = useState<SubPage | null>(null);
 
   const [target, setTarget] = useState<Target | null>(null);
+  const [uploadTargets, setUploadTargetsState] = useState<Target[]>([]);
   const [mode, setMode] = useState("multi");
   const [capabilities, setCapabilities] = useState<string[]>([]);
   const [include, setInclude] = useState("");
@@ -305,6 +136,18 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [progress, setProgress] = useState<ProgressInfo | null>(null);
   const [response, setResponse] = useState<AnalyzeResponse | null>(null);
   const [currentRun, setCurrentRun] = useState<Run | null>(null);
+  const [resultsMode, setResultsMode] = useState<"list" | "detail">("list");
+  const [resultRuns, setResultRuns] = useState<Run[]>([]);
+  const [resultRunsTotal, setResultRunsTotal] = useState(0);
+  const [resultRunsLoading, setResultRunsLoading] = useState(false);
+  const [resultRunsLoaded, setResultRunsLoaded] = useState(false);
+  const lastResultQueryRef = useRef<{
+    project_id?: string;
+    status?: string;
+    q?: string;
+    page?: number;
+    page_size?: number;
+  }>({});
   const [activeTab, setActiveTabState] = useState("summary");
   const [summaryProjectName, setSummaryProjectName] = useState("");
   const [summaryTaskName, setSummaryTaskName] = useState("");
@@ -348,6 +191,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     presets,
     capPresets,
     target,
+    uploadTargets,
     mode,
     capabilities,
     include,
@@ -362,6 +206,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     selectedPresetId,
     taskRunBusy,
     currentRun,
+    subPage,
   };
 
   const healthRef = useRef<Health | null>(null);
@@ -372,7 +217,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const overviewLoadingRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
-  const taskPollRef = useRef<number | null>(null);
+  const progressTimerRef = useRef<number | null>(null);
+  const batchCancelledRef = useRef(false);
+  const taskPollRefs = useRef<Set<number>>(new Set());
 
   /* ---------- toasts ---------- */
 
@@ -501,6 +348,41 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     }
   }, [loadOverview]);
 
+  const loadResultRuns = useCallback(
+    async (params?: {
+      project_id?: string;
+      status?: string;
+      q?: string;
+      page?: number;
+      page_size?: number;
+    }) => {
+      const query = params ?? lastResultQueryRef.current;
+      lastResultQueryRef.current = query;
+      setResultRunsLoading(true);
+      try {
+        const search = new URLSearchParams();
+        if (query.project_id) search.set("project_id", query.project_id);
+        if (query.status) search.set("status", query.status);
+        if (query.q) search.set("q", query.q);
+        if (query.page) search.set("page", String(query.page));
+        if (query.page_size) search.set("page_size", String(query.page_size));
+        const suffix = search.toString() ? "?" + search.toString() : "";
+        const data = await apiFetch("/api/task-runs" + suffix, { cache: "no-store" }).then(
+          readJson<{ runs?: Run[]; total?: number; error?: string }>
+        );
+        if (data && data.error) throw new Error(data.error);
+        setResultRuns(data.runs || []);
+        setResultRunsTotal(Number(data.total) || 0);
+      } catch (err) {
+        showError(err && (err as Error).message ? (err as Error).message : String(err));
+      } finally {
+        setResultRunsLoading(false);
+        setResultRunsLoaded(true);
+      }
+    },
+    [showError]
+  );
+
   const loadProjects = useCallback(async () => {
     try {
       const data = await apiFetch("/api/projects", { cache: "no-store" }).then(
@@ -536,6 +418,15 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         const recovered = !healthRef.current;
         healthRef.current = data;
         setHealth(data);
+        if (data.settings) {
+          setSettings(data.settings);
+        } else {
+          setSettings((prev) => ({
+            ...prev,
+            analysis_timeout_seconds:
+              Number(data.analysis_timeout_seconds) || prev.analysis_timeout_seconds,
+          }));
+        }
         setHealthChecked(true);
         setHealthChecking(false);
         const sig = (data.registered_analyzers || []).join(",");
@@ -564,6 +455,71 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       }
     },
     [loadCatalog, loadProjects, loadPresets, loadSamples, loadOverview, showError]
+  );
+
+  const loadStorageStats = useCallback(async () => {
+    try {
+      const data = await apiFetch("/api/settings", { cache: "no-store" }).then(
+        readJson<{
+          settings?: AppSettings;
+          storage?: StorageStats;
+        }>
+      );
+      if (data.settings) setSettings(data.settings);
+      if (data.storage) setStorageStats(data.storage);
+    } catch {
+      /* 存储统计是辅助信息，失败时忽略 */
+    }
+  }, []);
+
+  const saveSettings = useCallback(
+    async (next: AppSettings) => {
+      try {
+        const params = new URLSearchParams();
+        params.set("analysis_timeout_seconds", String(next.analysis_timeout_seconds));
+        params.set("max_upload_mb", String(next.max_upload_mb));
+        params.set("max_reports_kept", String(next.max_reports_kept));
+        params.set("max_concurrent_analyses", String(next.max_concurrent_analyses));
+        params.set("max_results_kept", String(next.max_results_kept));
+        params.set("result_retention_days", String(next.result_retention_days));
+        params.set("max_tasks_kept", String(next.max_tasks_kept));
+        const data = await apiFetch("/api/settings?" + params.toString(), {
+          method: "PATCH",
+        }).then(
+          readJson<{
+            ok?: boolean;
+            error?: string;
+            settings?: AppSettings;
+            storage?: StorageStats;
+          }>
+        );
+        if (!data || !data.ok || !data.settings) {
+          throw new Error((data && data.error) || "保存设置失败");
+        }
+        setSettings(data.settings);
+        if (data.storage) setStorageStats(data.storage);
+        setHealth((prev) =>
+          prev
+            ? {
+                ...prev,
+                analysis_timeout_seconds: data.settings!.analysis_timeout_seconds,
+                settings: data.settings,
+              }
+            : prev
+        );
+        if (healthRef.current) {
+          healthRef.current = {
+            ...healthRef.current,
+            analysis_timeout_seconds: data.settings.analysis_timeout_seconds,
+            settings: data.settings,
+          };
+        }
+        showSuccess("设置已保存");
+      } catch (err) {
+        showError(err && (err as Error).message ? (err as Error).message : String(err));
+      }
+    },
+    [showError, showSuccess]
   );
 
   /* ---------- style ---------- */
@@ -612,7 +568,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     return () => {
       if (elapsedTimerRef.current !== null) window.clearInterval(elapsedTimerRef.current);
-      if (taskPollRef.current !== null) window.clearInterval(taskPollRef.current);
+      if (progressTimerRef.current !== null) window.clearInterval(progressTimerRef.current);
+      taskPollRefs.current.forEach((id) => window.clearInterval(id));
+      taskPollRefs.current.clear();
     };
   }, []);
 
@@ -625,17 +583,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setConfirm(null);
     setPresetModal(null);
   }, []);
-
-  const setView = useCallback(
-    (name: ViewName) => {
-      if (name === "results" && !latest.current.response) return;
-      closeTransientUi();
-      setViewState(name);
-      syncUrl(viewPath(name));
-      window.scrollTo({ top: 0, behavior: "auto" });
-    },
-    [closeTransientUi, syncUrl]
-  );
 
   const fallbackToProject = useCallback(() => {
     const projectId = latest.current.currentProjectId;
@@ -702,31 +649,53 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     window.scrollTo({ top: 0, behavior: "auto" });
   }, [syncUrl]);
 
+  const showRunResult = useCallback(
+    (run: Run) => {
+      setResponse(run.result || null);
+      setSummaryProjectName(run.project_name || "");
+      setSummaryTaskName((run.task_name || "") + " · 实例 " + run.seq);
+      setCurrentRun(run);
+      setEmptyState(null);
+      setActiveTabState("summary");
+      setResultsMode("detail");
+      setViewState("results");
+      syncUrl("/run/" + run.id + "/result");
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [syncUrl]
+  );
+
   const viewTaskRun = useCallback(
     async (runId: number) => {
       try {
-        const data = await apiFetch("/api/task-runs/" + runId, { cache: "no-store" }).then(
-          readJson<{ run?: Run; error?: string }>
-        );
+        const data = await apiFetch("/api/task-runs/" + runId + "?summary=1", {
+          cache: "no-store",
+        }).then(readJson<{ run?: Run; error?: string }>);
         const run = data && data.run;
         if (!run) throw new Error((data && data.error) || "实例不存在");
-        if (!run.result || run.status === "running") {
+        if (run.status === "running") {
           throw new Error("实例 " + run.seq + " 还在运行中，结束后才能查看结果");
         }
-        setResponse(run.result);
-        setSummaryProjectName(run.project_name || "");
-        setSummaryTaskName((run.task_name || "") + " · 实例 " + run.seq);
-        setCurrentRun(run);
-        setEmptyState(null);
-        setActiveTabState("summary");
-        setViewState("results");
-        syncUrl("/run/" + run.id + "/result");
-        window.scrollTo({ top: 0, behavior: "auto" });
+        if (!run.result) {
+          throw new Error("实例 " + run.seq + " 没有可用的分析结果（结果文件可能已被清理）");
+        }
+        showRunResult(run);
       } catch (err) {
         showError(err && (err as Error).message ? (err as Error).message : String(err));
       }
     },
-    [showError, syncUrl]
+    [showError, showRunResult]
+  );
+
+  const setView = useCallback(
+    (name: ViewName) => {
+      closeTransientUi();
+      setViewState(name);
+      if (name === "results") setResultsMode("list");
+      syncUrl(viewPath(name));
+      window.scrollTo({ top: 0, behavior: "auto" });
+    },
+    [closeTransientUi, syncUrl]
   );
 
   const applyRoute = useCallback(async () => {
@@ -739,6 +708,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       if (route.view === "results") {
         closeTransientUi();
         setViewState("results");
+        setResultsMode("list");
         window.scrollTo({ top: 0, behavior: "auto" });
         return;
       }
@@ -912,6 +882,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const useSelectedSample = useCallback((index: number) => {
     const sample = latest.current ? samples[index] : undefined;
     if (!sample) return;
+    setUploadTargetsState([]);
     setTarget({ kind: "sample", name: sample.name, size: sample.size, path: sample.path });
     fillTargetNames(sample.name);
   }, [samples, fillTargetNames]);
@@ -920,6 +891,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     const value = latest.current.pathValue.trim();
     if (!value) return;
     const defaultName = targetNameFromPath(value);
+    setUploadTargetsState([]);
     setTarget({
       kind: "path",
       name: defaultName,
@@ -929,13 +901,93 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     fillTargetNames(defaultName);
   }, [fillTargetNames]);
 
-  const setUploadTarget = useCallback((file: File) => {
-    setTarget({ kind: "upload", name: file.name, size: file.size, file });
-    fillTargetNames(file.name);
-  }, [fillTargetNames]);
+  const detectUploadTypes = useCallback((items: Target[]) => {
+    items.forEach((item) => {
+      const file = item.file;
+      if (!file) return;
+      void detectBinaryKind(file)
+        .then((kind) => {
+          setUploadTargetsState((prev) =>
+            prev.map((entry) =>
+              entry.file === file
+                ? { ...entry, detectedType: kind, typeChecking: false }
+                : entry
+            )
+          );
+          setTarget((prev) =>
+            prev && prev.file === file
+              ? { ...prev, detectedType: kind, typeChecking: false }
+              : prev
+          );
+        })
+        .catch(() => {
+          setUploadTargetsState((prev) =>
+            prev.map((entry) =>
+              entry.file === file
+                ? { ...entry, detectedType: "unknown", typeChecking: false }
+                : entry
+            )
+          );
+          setTarget((prev) =>
+            prev && prev.file === file
+              ? { ...prev, detectedType: "unknown", typeChecking: false }
+              : prev
+          );
+        });
+    });
+  }, []);
+
+  const setUploadTargets = useCallback(
+    (files: File[]) => {
+      const items: Target[] = files.map((file) => ({
+        kind: "upload",
+        name: file.name,
+        size: file.size,
+        file,
+        detectedType: "unknown",
+        typeChecking: true,
+      }));
+      setUploadTargetsState(items);
+      if (items.length === 1) {
+        setTarget(items[0]);
+        targetNameAutoRef.current = true;
+        setTargetName(items[0].name);
+      } else {
+        setTarget(null);
+        if (items.length > 1) {
+          targetNameAutoRef.current = true;
+          setTargetName("");
+        }
+      }
+      if (items.length) detectUploadTypes(items);
+    },
+    [detectUploadTypes]
+  );
+
+  const setUploadTarget = useCallback(
+    (file: File) => setUploadTargets([file]),
+    [setUploadTargets]
+  );
+
+  const removeUploadTarget = useCallback((index: number) => {
+    const next = latest.current.uploadTargets.filter((_, i) => i !== index);
+    setUploadTargetsState(next);
+    if (next.length === 1) {
+      setTarget(next[0]);
+      targetNameAutoRef.current = true;
+      setTargetName(next[0].name);
+    } else if (next.length === 0) {
+      setTarget(null);
+      targetNameAutoRef.current = true;
+      setTargetName("");
+    } else {
+      setTarget(null);
+    }
+  }, []);
 
   const clearTarget = useCallback(() => {
     setTarget(null);
+    setUploadTargetsState([]);
     targetNameAutoRef.current = true;
     setTargetName("");
   }, []);
@@ -1169,8 +1221,14 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
 
   const runAnalysis = useCallback(async () => {
     const cur = latest.current;
-    if (cur.running || !cur.target) return;
-    if (!cur.targetName.trim()) {
+    const targets = cur.uploadTargets.length
+      ? cur.uploadTargets
+      : cur.target
+      ? [cur.target]
+      : [];
+    if (cur.running || !targets.length) return;
+    const isBatch = targets.length > 1;
+    if (!isBatch && !cur.targetName.trim()) {
       showError("请填写目标名称");
       return;
     }
@@ -1187,69 +1245,189 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setRunning(true);
     setCancelling(false);
     setElapsed(0);
+    batchCancelledRef.current = false;
     const project = cur.projects.filter((p) => p.id === cur.currentProjectId)[0];
+    const first = targets[0];
+    const stageLabel =
+      (project ? project.name + "：" : "") +
+      (cur.mode === "scan"
+        ? "全量分析（basic + advanced + security）"
+        : "自定义分析项：" + cur.capabilities.length + " 项");
     setProgress({
-      targetName: cur.target.name,
-      targetSize: cur.target.size,
-      stage:
-        (project ? project.name + "：" : "") +
-        (cur.mode === "scan" ? "全量分析（basic + advanced + security）" : "自定义分析项：" + cur.capabilities.length + " 项"),
+      targetName: first.name,
+      targetSize: first.size,
+      stage: stageLabel,
+      targetIndex: 1,
+      targetTotal: targets.length,
+      current: "",
+      completed: 0,
+      total: 0,
+      finished: [],
     });
+    setResultsMode("detail");
     setViewState("results");
     syncUrl(viewPath("results"));
     window.scrollTo({ top: 0, behavior: "auto" });
 
     closeElapsedTimer();
+    if (progressTimerRef.current !== null) {
+      window.clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
     const startedAt = performance.now();
     elapsedTimerRef.current = window.setInterval(() => {
       setElapsed((performance.now() - startedAt) / 1000);
     }, 100);
 
-    const params = new URLSearchParams();
-    params.set("mode", cur.mode);
-    params.set("project_id", String(cur.currentProjectId));
-    params.set("task_name", cur.targetName.trim());
-    params.set("task_description", cur.taskDescription.trim());
-    if (cur.mode === "scan") params.set("modules", "basic,advanced,security");
-    else params.set("capabilities", cur.capabilities.join(","));
-
-    const headers: Record<string, string> = {};
-    let body: BodyInit | undefined;
-    if (cur.target.kind === "upload" && cur.target.file) {
-      body = cur.target.file;
-      headers["X-Filename"] = cur.target.name;
-    } else {
-      params.set("path", cur.target.path || "");
-      if (cur.include) params.set("include", cur.include);
-      if (cur.exclude) params.set("exclude", cur.exclude);
-    }
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const resp = await apiFetch("/api/analyze?" + params.toString(), {
-        method: "POST",
-        headers,
-        body,
-        signal: controller.signal,
-        timeout: (timeoutRef.current + 30) * 1000,
-      });
-      const data = await readJson<AnalyzeResponse & { stderr_tail?: string }>(resp);
-      if (!data.ok && !data.payload) {
-        const detail = [data.error || "HTTP " + resp.status];
-        if (data.stderr_tail) detail.push("—— 子进程输出 ——\n" + data.stderr_tail.trim());
-        throw new Error(detail.join("\n"));
+    const pollProgress = async () => {
+      try {
+        const data = await apiFetch("/api/progress", {
+          cache: "no-store",
+          timeout: 5000,
+        }).then(
+          readJson<{ running?: boolean; progress?: Record<string, unknown> | null }>
+        );
+        const p = data && data.progress;
+        if (!p) return;
+        setProgress((prev) => {
+          if (!prev) return prev;
+          const finished = Array.isArray(p.finished)
+            ? (p.finished as { analyzer_id: string; status: string; line?: string }[])
+            : prev.finished;
+          return {
+            ...prev,
+            current: typeof p.current === "string" ? p.current : prev.current,
+            stage: typeof p.stage === "string" && p.stage ? p.stage : prev.stage,
+            completed:
+              typeof p.completed === "number" ? p.completed : prev.completed,
+            total: typeof p.total === "number" && p.total > 0 ? p.total : prev.total,
+            finished,
+          };
+        });
+      } catch {
+        /* progress polling is best-effort */
       }
-      setResponse(data);
-      const projectName = project ? project.name : "";
-      setSummaryProjectName(projectName);
-      setSummaryTaskName(cur.targetName.trim());
-      setCurrentRun(null);
-      setEmptyState(null);
-      setActiveTabState("summary");
-      void loadProjects();
+    };
+    progressTimerRef.current = window.setInterval(() => {
+      void pollProgress();
+    }, 250);
+
+    let lastResponseData: AnalyzeResponse | null = null;
+    let lastError = "";
+    let successCount = 0;
+    let failureCount = 0;
+    let cancelled = false;
+    try {
+      for (let index = 0; index < targets.length; index += 1) {
+        if (batchCancelledRef.current) {
+          cancelled = true;
+          break;
+        }
+        const item = targets[index];
+        const taskName = isBatch ? item.name : cur.targetName.trim();
+        setProgress({
+          targetName: item.name,
+          targetSize: item.size,
+          stage: stageLabel,
+          targetIndex: index + 1,
+          targetTotal: targets.length,
+          current: "",
+          completed: 0,
+          total: 0,
+          finished: [],
+        });
+        const params = new URLSearchParams();
+        params.set("mode", cur.mode);
+        params.set("project_id", String(cur.currentProjectId));
+        params.set("task_name", taskName);
+        params.set("task_description", cur.taskDescription.trim());
+        if (cur.mode === "scan") params.set("modules", "basic,advanced,security");
+        else params.set("capabilities", cur.capabilities.join(","));
+
+        const headers: Record<string, string> = {};
+        let body: BodyInit | undefined;
+        if (item.kind === "upload" && item.file) {
+          body = item.file;
+          headers["X-Filename"] = item.name;
+        } else {
+          params.set("path", item.path || "");
+          if (cur.include) params.set("include", cur.include);
+          if (cur.exclude) params.set("exclude", cur.exclude);
+        }
+
+        const controller = new AbortController();
+        abortRef.current = controller;
+        try {
+          const resp = await apiFetch("/api/analyze?" + params.toString(), {
+            method: "POST",
+            headers,
+            body,
+            signal: controller.signal,
+            timeout: (timeoutRef.current + 30) * 1000,
+          });
+          const data = await readJson<AnalyzeResponse & { stderr_tail?: string }>(resp);
+          if (!data.ok && !data.payload) {
+            const detail = [data.error || "HTTP " + resp.status];
+            if (data.stderr_tail) detail.push("—— 子进程输出 ——\n" + data.stderr_tail.trim());
+            throw new Error(detail.join("\n"));
+          }
+          lastResponseData = data;
+          successCount += 1;
+          if (!isBatch) {
+            setResponse(data);
+            setSummaryProjectName(project ? project.name : "");
+            setSummaryTaskName(taskName);
+            setCurrentRun(null);
+            setEmptyState(null);
+            setActiveTabState("summary");
+          }
+        } catch (err) {
+          const message =
+            err && (err as Error).message ? (err as Error).message : String(err);
+          if (message.indexOf("已取消") >= 0) {
+            cancelled = true;
+            lastError = message;
+            break;
+          }
+          failureCount += 1;
+          lastError = message;
+          if (!isBatch) throw err;
+        } finally {
+          abortRef.current = null;
+        }
+      }
+
+      if (isBatch) {
+        if (lastResponseData && successCount > 0) {
+          setResponse(lastResponseData);
+          setSummaryProjectName(project ? project.name : "");
+          setSummaryTaskName("批量任务（成功 " + successCount + " 个）");
+          setCurrentRun(null);
+          setEmptyState(null);
+          setActiveTabState("summary");
+        }
+        if (cancelled || batchCancelledRef.current) {
+          showNotice("已停止批量分析");
+          if (!lastResponseData) setEmptyState({ kind: "notice" });
+        } else if (failureCount > 0 && successCount > 0) {
+          showNotice(
+            "批量任务完成：成功 " + successCount + " 个，失败 " + failureCount + " 个"
+          );
+        } else if (failureCount > 0) {
+          showError(lastError || "批量分析失败");
+          setEmptyState({ kind: "error", message: lastError });
+        } else {
+          showSuccess("批量任务完成：成功 " + successCount + " 个");
+        }
+        void loadProjects();
+        void loadResultRuns();
+      } else if (successCount > 0) {
+        void loadProjects();
+        void loadResultRuns();
+      }
     } catch (err) {
-      const message = err && (err as Error).message ? (err as Error).message : String(err);
+      const message =
+        err && (err as Error).message ? (err as Error).message : String(err);
       if (message.indexOf("已取消") >= 0) {
         showNotice("已停止本次分析，服务端子进程已终止。");
         setEmptyState({ kind: "notice" });
@@ -1259,18 +1437,24 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       closeElapsedTimer();
+      if (progressTimerRef.current !== null) {
+        window.clearInterval(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
       abortRef.current = null;
       setProgress(null);
       setRunning(false);
       setCancelling(false);
       setElapsed(0);
       setTaskDescription("");
+      batchCancelledRef.current = false;
     }
-  }, [closeElapsedTimer, loadProjects, showError, showNotice, syncUrl]);
+  }, [closeElapsedTimer, loadProjects, loadResultRuns, showError, showNotice, showSuccess, syncUrl]);
 
   const cancelRun = useCallback(async () => {
     if (!latest.current.running || latest.current.cancelling) return;
     setCancelling(true);
+    batchCancelledRef.current = true;
     try {
       const data = await apiFetch("/api/cancel", { method: "POST" }).then(
         readJson<{ cancelled?: boolean }>
@@ -1286,7 +1470,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const runTaskNow = useCallback(
     async (task: Task) => {
       if (latest.current.taskRunBusy) {
-        showError("已有分析在进行中，请稍候");
+        showError("正在提交运行请求，请稍候");
         return;
       }
       setTaskRunBusy(true);
@@ -1297,36 +1481,54 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         }).then(readJson<{ ok?: boolean; error?: string; run: Run }>);
         if (!data || !data.ok) throw new Error((data && data.error) || "启动失败");
         const run = data.run;
-        showNotice("实例 " + run.seq + " 已启动，正在运行…");
+        showNotice("实例 " + run.seq + " 已加入分析队列");
         await loadProjects();
         await openTaskDetail(task.id);
-        if (taskPollRef.current !== null) window.clearInterval(taskPollRef.current);
-        taskPollRef.current = window.setInterval(async () => {
+        const pollId = window.setInterval(async () => {
           try {
             const r = await apiFetch("/api/task-runs/" + run.id, {
               cache: "no-store",
               timeout: 10000,
-            }).then(readJson<{ run?: Run }>);
-            const cur = r && r.run;
-            if (!cur || cur.status === "running") return;
-            if (taskPollRef.current !== null) {
-              window.clearInterval(taskPollRef.current);
-              taskPollRef.current = null;
+            }).then(readJson<{ ok?: boolean; error?: string; run?: Run }>);
+            if (!r || r.ok === false || !r.run) {
+              window.clearInterval(pollId);
+              taskPollRefs.current.delete(pollId);
+              showNotice("实例 " + run.seq + " 已被删除或不存在，已停止刷新");
+              await loadProjects();
+              if (latest.current.subPage?.taskId === task.id) {
+                await openTaskDetail(task.id);
+              }
+              return;
             }
-            showSuccess("实例 " + cur.seq + " 已完成：" + (cur.status === "success" ? "成功" : "失败"));
-            setTaskRunBusy(false);
+            const cur = r.run;
+            if (cur.status === "running") return;
+            window.clearInterval(pollId);
+            taskPollRefs.current.delete(pollId);
+            const cancelled = (cur.error_message || "").indexOf("取消") >= 0;
+            if (cancelled) {
+              showNotice("实例 " + cur.seq + " 已取消");
+            } else {
+              showSuccess(
+                "实例 " + cur.seq + " 已完成：" + (cur.status === "success" ? "成功" : "失败")
+              );
+            }
             await loadProjects();
-            await openTaskDetail(task.id);
+            if (latest.current.subPage?.taskId === task.id) {
+              await openTaskDetail(task.id);
+            }
+            void loadResultRuns();
           } catch {
             /* single poll failure is fine */
           }
         }, 1500);
+        taskPollRefs.current.add(pollId);
       } catch (err) {
-        setTaskRunBusy(false);
         showError(err && (err as Error).message ? (err as Error).message : String(err));
+      } finally {
+        setTaskRunBusy(false);
       }
     },
-    [loadProjects, openTaskDetail, showError, showNotice, showSuccess]
+    [loadProjects, loadResultRuns, openTaskDetail, showError, showNotice, showSuccess]
   );
 
   /** 按任务 id 重跑（结果页「重新运行」用）：先取任务详情，再用同一配置跑一次。 */
@@ -1356,6 +1558,15 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
             );
             if (!data || !data.ok) throw new Error((data && data.error) || "删除实例失败");
             showSuccess("实例已删除");
+            if (latest.current.currentRun?.id === run.id) {
+              setResponse(null);
+              setCurrentRun(null);
+              setEmptyState({ kind: "idle" });
+            }
+            setResultRuns((prev) => prev.filter((item) => item.id !== run.id));
+            setResultRunsTotal((prev) => Math.max(0, prev - 1));
+            void loadResultRuns();
+            void loadProjects();
             const sub = subPage;
             if (sub) await openTaskDetail(sub.taskId);
           } catch (err) {
@@ -1364,7 +1575,28 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         })();
       });
     },
-    [openConfirm, openTaskDetail, showError, showSuccess, subPage]
+    [loadProjects, loadResultRuns, openConfirm, openTaskDetail, showError, showSuccess, subPage]
+  );
+
+  const cancelTaskRun = useCallback(
+    async (runId: number) => {
+      try {
+        const data = await apiFetch("/api/task-runs/" + runId + "/cancel", {
+          method: "POST",
+          timeout: 10000,
+        }).then(readJson<{ ok?: boolean; error?: string; cancelled?: boolean }>);
+        if (!data || !data.ok) {
+          throw new Error((data && data.error) || "取消运行失败");
+        }
+        showNotice("已请求取消运行实例");
+        await loadProjects();
+        const currentSub = latest.current.subPage;
+        if (currentSub) await openTaskDetail(currentSub.taskId);
+      } catch (err) {
+        showError(err && (err as Error).message ? (err as Error).message : String(err));
+      }
+    },
+    [loadProjects, openTaskDetail, showError, showNotice]
   );
 
   const setActiveTab = useCallback((tab: string) => setActiveTabState(tab), []);
@@ -1393,6 +1625,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     taskRunPage,
     subPage,
     target,
+    uploadTargets,
     mode,
     capabilities,
     include,
@@ -1413,6 +1646,11 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     progress,
     response,
     currentRun,
+    resultsMode,
+    resultRuns,
+    resultRunsTotal,
+    resultRunsLoading,
+    resultRunsLoaded,
     activeTab,
     summaryProjectName,
     summaryTaskName,
@@ -1420,6 +1658,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     selectedPresetId,
     taskRunBusy,
     styleName,
+    settings,
+    storageStats,
     ovProjectsRange,
     ovRecentRange,
     ovProjectsPage,
@@ -1431,6 +1671,9 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     loadOverview,
     loadPresets,
     loadSamples,
+    loadResultRuns,
+    saveSettings,
+    loadStorageStats,
     setProjectQuery,
     setProjectPage,
     setTaskPage,
@@ -1462,6 +1705,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     setInclude,
     setExclude,
     setUploadTarget,
+    setUploadTargets,
+    removeUploadTarget,
     useSelectedSample,
     useTypedPath,
     clearTarget,
@@ -1485,6 +1730,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
     runTaskNow,
     runTaskById,
     requestDeleteRun,
+    cancelTaskRun,
     setActiveTab,
     openConfirm,
     closeConfirm,

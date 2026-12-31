@@ -66,6 +66,7 @@ class PeImportFunction:
     ordinal: int | None
     hint: int | None
     thunk_rva: int | None
+    iat_rva: int | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,56 @@ class PeDebugEntry:
 
 
 @dataclass(frozen=True)
+class PeTlsInfo:
+    start_address_raw_data: int
+    end_address_raw_data: int
+    address_of_index: int
+    address_of_callbacks: int
+    size_of_zero_fill: int
+    characteristics: int
+    callbacks: tuple[int, ...]
+    callback_rvas: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class PeCertificateInfo:
+    sha256: str
+    subject: str
+    issuer: str
+    not_before: str | None
+    not_after: str | None
+
+
+@dataclass(frozen=True)
+class PeCertificateEntry:
+    length: int
+    revision: int
+    certificate_type: int
+    sha256: str
+    certificates: tuple[PeCertificateInfo, ...] = ()
+
+
+@dataclass(frozen=True)
+class PeAuthenticodeInfo:
+    offset: int
+    size: int
+    entries: tuple[PeCertificateEntry, ...]
+
+
+@dataclass(frozen=True)
+class PeClrInfo:
+    header_size: int
+    major_runtime_version: int
+    minor_runtime_version: int
+    metadata_rva: int
+    metadata_size: int
+    flags: int
+    entry_point_token: int
+    metadata_version: str | None
+    streams: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class PeFile:
     """A parsed PE/COFF image."""
 
@@ -123,6 +174,12 @@ class PeFile:
     security_directory_offset: int
     security_directory_size: int
     has_dotnet: bool
+    delay_imports: tuple[PeImportDll, ...] = ()
+    tls: PeTlsInfo | None = None
+    load_config: dict | None = None
+    version_info: dict | None = None
+    clr: PeClrInfo | None = None
+    authenticode: PeAuthenticodeInfo | None = None
 
     def directory(self, index: int) -> PeDataDirectory | None:
         for entry in self.data_directories:

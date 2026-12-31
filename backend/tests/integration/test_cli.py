@@ -196,7 +196,7 @@ def test_cli_lists_product_modules_with_status_column():
         "security    安全分析             5  implemented",
         "dynamic     动态分析             5  implemented",
         "ai          AI 分析              8  catalog-only",
-        "automation  自动化               7  partial",
+        "automation  自动化               7  implemented",
     ]
 
 
@@ -292,10 +292,12 @@ def test_cli_lists_plugins_as_table():
         'advanced.protocol        1.0.0   collector   yes     Protocol Analyzer',
         'advanced.strings         1.0.0   collector   yes     Strings Analyzer',
         'automation.binary-diff   1.0.0   collector   no      Binary Diff',
+        'automation.crash-cluster 1.0.0   collector   no      Crash Cluster Analyzer',
         'automation.fuzz-target   1.0.0   collector   yes     Fuzz Target Analyzer',
         'automation.harness       1.0.0   collector   yes     Harness Analyzer',
         'automation.report        1.0.0   transformer yes     Report Automation Analyzer',
         'automation.seed          1.0.0   collector   yes     Seed Generation Analyzer',
+        'automation.workflow      1.0.0   transformer no      Workflow Analyzer',
         'basic.callgraph          1.0.0   collector   yes     Call Graph Analyzer',
         'basic.cfg                1.0.0   collector   yes     CFG Analyzer',
         'basic.cpp                1.0.0   collector   yes     C++ Recovery Analyzer',
@@ -416,7 +418,7 @@ def test_cli_doctor_outputs_grouped_health_check():
     assert "  Executable            " in output
     assert "\nCapabilities:\n" in output
     assert "  Product modules        6\n" in output
-    assert "  Registered analyzers   37\n" in output
+    assert "  Registered analyzers   39\n" in output
     assert "\nLegacy tools (V1 pipeline only):\n" in output
     assert "  readelf               " in output
     assert "  nm                    " in output
